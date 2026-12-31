@@ -64,7 +64,8 @@ const line = (label: string, input: HTMLInputElement, extra?: HTMLElement) => h(
 
 const toolbar = buildToolbar(() => settings, (c) => void saveSettings({ ...settings, colours: c }), (a) => showPlaceholders(a));
 const work = h('section', { class: 'work', hidden: true },
-  h('div', { class: 'doc-head' }, title, status, iconButton('more', S.settings, (e) => void templateMenu(current ? [current.path] : [], e))),
+  h('div', { class: 'doc-head' }, title, status, h('div', { class: 'doc-actions' },
+    button(S.save, () => void save(), { icon: 'save', kind: 'ghost' }), button(S.duplicate, () => current && void duplicate(current.path), { icon: 'copy', kind: 'ghost' }), button(S.delete, () => current && void trash([current.path]), { icon: 'trash', kind: 'ghost' })), iconButton('more', S.more, (e) => void templateMenu(current ? [current.path] : [], e))),
   h('div', { class: 'fields' }, line(S.to, fields.to, moreCopies), copies, line(S.subject, fields.subject)),
   toolbar, notices, h('div', { class: 'canvas' }, target), files);
 copies.append(line(S.cc, fields.cc), line(S.bcc, fields.bcc));
@@ -246,6 +247,12 @@ function flush(): Promise<void> {
   return job;
 }
 window.flushEdits = flush;
+/** Edits save by themselves; this writes them now and confirms it. */
+async function save(): Promise<void> {
+  if (!current) return;
+  await flush();
+  if (!dirty) showStatus('saved');
+}
 
 /* ── Actions ── */
 async function create(): Promise<void> {
@@ -274,6 +281,9 @@ async function rename(path: string): Promise<void> {
   const name = await prompt(S.rename, titleOf(path), S.rename);
   if (!name) return;
   try { await flush(); follow(path, await api.rename(path, name)); await refresh(); toast(S.renamed); } catch (e) { fail(e); }
+}
+async function duplicate(path: string): Promise<void> {
+  try { await flush(); const p = await api.duplicate(path); await refresh(); await open(p); } catch (e) { fail(e); }
 }
 async function move(paths: string[], to: string): Promise<void> {
   try {
@@ -357,7 +367,7 @@ async function templateMenu(paths: string[], _e: Event): Promise<void> {
     ...(one ? [{ id: 'rename', label: S.rename }, { id: 'duplicate', label: S.duplicate }] : []), { id: 'export', label: `${S.export}…` },
     ...(one ? [{ id: 'reveal', label: api.platform === 'darwin' ? S.reveal : S.revealWin }] : []), { id: '', label: '', separator: true }, { id: 'trash', label: S.trash }]);
   if (id === 'rename') await rename(paths[0]!);
-  if (id === 'duplicate') { try { await flush(); const p = await api.duplicate(paths[0]!); await refresh(); await open(p); } catch (e) { fail(e); } }
+  if (id === 'duplicate') await duplicate(paths[0]!);
   if (id === 'export') exportSheet(paths);
   if (id === 'reveal') await api.reveal(paths[0]!);
   if (id === 'trash') await trash(paths);
@@ -414,7 +424,7 @@ dropZone(list, '');
 list.addEventListener('drop', (e) => e.stopPropagation(), true);
 
 const commands: Record<string, () => unknown> = {
-  new: create, 'new-folder': () => createFolder(folder ?? ''), import: importDialog, export: () => exportSheet(), preview, outlook: openOutlook, settings: showSettings, values: showValues, about,
+  new: create, 'new-folder': () => createFolder(folder ?? ''), import: importDialog, export: () => exportSheet(), save, preview, outlook: openOutlook, settings: showSettings, values: showValues, about,
   undo: () => (document.activeElement?.matches('input,textarea') ? document.execCommand('undo') : current && ed.execCommand('Undo')), redo: () => (document.activeElement?.matches('input,textarea') ? document.execCommand('redo') : current && ed.execCommand('Redo')),
   search: () => searchBox.focus(), placeholder: () => showPlaceholders(toolbar.querySelector('.labelled')!), image: () => current && insertImage(), link: () => current && linkDialog(), table: () => current && openMenu('table'), source: () => current && sourceDialog(),
 };

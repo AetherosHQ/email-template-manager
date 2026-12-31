@@ -57,9 +57,11 @@ import x from 'lucide-static/icons/x.svg';
 import search from 'lucide-static/icons/search.svg';
 import trash from 'lucide-static/icons/trash-2.svg';
 import more from 'lucide-static/icons/ellipsis.svg';
+import save from 'lucide-static/icons/save.svg';
+import copy from 'lucide-static/icons/copy.svg';
 import clip from 'lucide-static/icons/paperclip.svg';
 import down from 'lucide-static/icons/chevron-down.svg';
-const ICONS = { undo, redo, bold, italic, underline, strike, colour, highlight, fill, left, centre, right, justify, bullets, numbers, outdent, indent, spacing, link, image, table, borders, braces, code, clear, plus, folder, folderPlus, inbox, download, upload, eye, send, settings, x, search, trash, more, clip, down };
+const ICONS = { undo, redo, bold, italic, underline, strike, colour, highlight, fill, left, centre, right, justify, bullets, numbers, outdent, indent, spacing, link, image, table, borders, braces, code, clear, plus, folder, folderPlus, inbox, download, upload, eye, send, settings, x, search, trash, more, save, copy, clip, down };
 export type IconName = keyof typeof ICONS;
 
 export function icon(name: IconName): HTMLElement {

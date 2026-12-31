@@ -150,6 +150,13 @@ await step('rename, duplicate, drag to folder, delete, undo', async () => {
   await menuPick('Move to Trash'); await w.click('.item:has-text("Pasqua")', { button: 'right' }); await w.waitForSelector('.toast >> text=Undo'); assert.ok(!existsSync(path.join(L, 'Invoices/Pasqua.emltpl'))); await w.click('.toast >> text=Undo'); await w.waitForSelector('.item:has-text("Pasqua")'); assert.ok(existsSync(path.join(L, 'Invoices/Pasqua.emltpl')));
   await w.click('.folder:has-text("Pack")', { button: 'right' }); await w.waitForTimeout(500); assert.ok(!existsSync(path.join(L, 'Pack')));
 });
+await step('save, duplicate and delete on the open template', async () => {
+  await w.click('.folder >> nth=0'); await w.click('.item:has-text("Pasqua")'); await w.waitForSelector('.doc-title:has-text("Pasqua")'); await caretEnd(); await w.keyboard.type(' quick'); await w.click('.doc-actions >> text=Save'); await w.waitForSelector('.status[data-state="saved"]', { timeout: 700 }); assert.match(html('Invoices/Pasqua.emltpl'), /quick/);
+  await w.click('.doc-actions >> text=Duplicate'); await w.waitForSelector('.doc-title:has-text("Pasqua copy")'); assert.match(html('Invoices/Pasqua copy.emltpl'), /quick/); await shot('actions');
+  await w.click('.doc-actions >> text=Delete'); await w.waitForSelector('.toast >> text=Undo'); assert.ok(!existsSync(path.join(L, 'Invoices/Pasqua copy.emltpl'))); assert.ok(await w.isVisible('.blank'));
+  await w.click('.toast >> text=Undo'); await w.waitForSelector('.doc-title:has-text("Pasqua copy")');
+  await w.setViewportSize({ width: 980, height: 640 }); await shot('narrow'); assert.ok(await w.evaluate(() => { return ['.doc-head > .icon-btn', '.top .primary'].every((q) => document.querySelector(q).getBoundingClientRect().right <= innerWidth - 8); })); await w.setViewportSize({ width: 1360, height: 860 });
+});
 await step('changes in Finder appear', async () => { writeFileSync(path.join(L, 'Outside.emltpl'), 'Subject: Outside\r\nContent-Type: text/html\r\n\r\n<p>hi</p>'); await w.click('.folder >> nth=0'); await w.waitForSelector('.item:has-text("Outside")', { timeout: 4000 }); });
 await step('typing around a placeholder at the end of a line', async () => {
   await w.click('.item:has-text("Invoice sent")'); const p = f.locator('p', { hasText: 'due' }).or(f.locator('li', { hasText: 'due' })).last();

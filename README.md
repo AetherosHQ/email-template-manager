@@ -9,6 +9,7 @@ The macOS version works with Outlook for Mac. The Windows version has not been t
 ## Features
 
 - Folders of templates, with search, drag and drop, duplicate, delete and undo
+- Changes save as you type
 - Editor for fonts, colours, lists, links, tables, borders on each side of a cell, and images
 - SVG import, converted to PNG so every recipient sees the picture
 - Placeholders such as `{{vat_number}}`, `{{today}}` or `{{today+30:d MMMM yyyy:it}}`

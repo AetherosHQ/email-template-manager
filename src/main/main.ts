@@ -171,7 +171,7 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ label: NAME, submenu: [item(`About ${NAME}`, 'about'), { type: 'separator' }, item('Settings…', 'settings', 'Cmd+,'), { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] } as MenuItemConstructorOptions] : []),
     { label: 'File', submenu: [
-      item('New template', 'new', 'CmdOrCtrl+N'), item('New folder', 'new-folder', 'CmdOrCtrl+Shift+N'), { type: 'separator' },
+      item('New template', 'new', 'CmdOrCtrl+N'), item('New folder', 'new-folder', 'CmdOrCtrl+Shift+N'), item('Save', 'save', 'CmdOrCtrl+S'), { type: 'separator' },
       item('Import…', 'import', 'CmdOrCtrl+Shift+I'), item('Export…', 'export', 'CmdOrCtrl+Shift+E'), { type: 'separator' },
       item('Preview', 'preview', 'CmdOrCtrl+P'), item('Open in Outlook', 'outlook', 'CmdOrCtrl+Return'), { type: 'separator' },
       ...(mac ? [{ role: 'close' } as MenuItemConstructorOptions] : [item('Settings…', 'settings', 'Ctrl+,'), { role: 'quit' } as MenuItemConstructorOptions]),

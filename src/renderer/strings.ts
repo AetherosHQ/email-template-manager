@@ -3,7 +3,7 @@ export const S = {
   app: 'Email Template Manager', newTemplate: 'New template', newFolder: 'New folder', import: 'Import', export: 'Export', preview: 'Preview', open: 'Open in Outlook',
   allTemplates: 'All templates', folders: 'Folders', values: 'Placeholders', settings: 'Settings', search: 'Search templates', noTemplates: 'No templates here yet.', noResults: 'Nothing matches your search.',
   pick: 'Choose a template to edit, or create a new one.', subject: 'Subject', to: 'To', cc: 'Cc', bcc: 'Bcc', noSubject: 'No subject', saved: 'Saved', saving: 'Saving', unsaved: 'Not saved',
-  rename: 'Rename', duplicate: 'Duplicate', trash: 'Move to Trash', reveal: 'Show in Finder', revealWin: 'Show in File Explorer', moveTo: 'Move', cancel: 'Cancel', done: 'Done', insert: 'Insert', apply: 'Apply', remove: 'Remove', undo: 'Undo', close: 'Close',
+  rename: 'Rename', duplicate: 'Duplicate', save: 'Save', delete: 'Delete', more: 'More actions', trash: 'Move to Trash', reveal: 'Show in Finder', revealWin: 'Show in File Explorer', moveTo: 'Move', cancel: 'Cancel', done: 'Done', insert: 'Insert', apply: 'Apply', remove: 'Remove', undo: 'Undo', close: 'Close',
   name: 'Name', untitled: 'Untitled', deleted: (n: string) => `Deleted “${n}”`, renamed: 'Renamed', moved: 'Moved', exported: (n: number) => (n === 1 ? 'Template exported' : `${n} templates exported`),
   imported: (n: number, skipped: number) => `${n === 1 ? '1 template imported' : `${n} templates imported`}${skipped ? ` · ${skipped} other files skipped` : ''}`,
   nothingToExport: 'No templates to export', opened: 'Opened in Outlook · a draft was created', noOutlook: 'Outlook was not found', noOutlookDetail: 'Install Outlook, or export the template as a file.',
