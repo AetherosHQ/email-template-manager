@@ -1,24 +1,49 @@
-// Drives the built app through every feature, in a throwaway library. Outlook itself is not opened.
-import { _electron } from 'playwright-core';
-import electron from 'electron';
+// Drives the window through every feature, in a throwaway library. Outlook itself is not opened.
+// By default the page runs in Safari's engine with the Rust code behind a local server (app/examples/serve.rs).
+// On Windows, APP=<exe> tests the real app instead.
+import { chromium, webkit } from 'playwright-core';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const root = mkdtempSync(path.join(tmpdir(), 'tm-e2e-'));
-const L = path.join(root, 'Library');
+const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'tm-e2e-'));
+const L = path.join(root, 'Library'), Temp = path.join(root, 'Temp'), User = path.join(root, 'User'), Stub = path.join(root, 'stub.json');
+mkdirSync(Temp);
+const real = process.env.APP;
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-const start = () => _electron.launch({ executablePath: process.env.APP ?? electron, args: process.env.APP ? [] : ['.'], env: { ...process.env, TM_USER_DATA: path.join(root, 'User'), TM_LIBRARY: L, TM_TEST: '1' } });
-let app = await start();
-let w = await app.firstWindow();
+let child, browser, w, port;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function start() {
+  if (real) {
+    child = spawn(real, [], { env: { ...process.env, TM_USER_DATA: User, TM_LIBRARY: L, TM_TEST: Stub, TEMP: Temp, TMP: Temp, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333', WEBVIEW2_USER_DATA_FOLDER: path.join(root, 'WebView') }, stdio: 'inherit' });
+    for (let i = 0; !browser?.isConnected(); i++) { await sleep(500); try { browser = await chromium.connectOverCDP('http://127.0.0.1:9333'); } catch (e) { if (i > 60) throw e; } }
+    for (let i = 0; !(w = browser.contexts()[0]?.pages()[0]) && i < 40; i++) await sleep(250);
+  } else {
+    child = spawn(process.env.SERVE ?? 'app/target/debug/examples/serve', ['dist/ui', User, L, Temp], { stdio: ['ignore', 'pipe', 'inherit'] });
+    port = await new Promise((ok) => child.stdout.once('data', (d) => ok(Number(d))));
+    browser = await webkit.launch();
+    w = await browser.newPage({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2 });
+    await w.addInitScript(() => { window.__TAURI_INTERNALS__ = { invoke: async (_c, { method, args }) => { if (method === 'ready') return null; if (method === 'close') { window.closed_ = true; return null; } const r = await (await fetch('/api', { method: 'POST', body: JSON.stringify({ method, args }) })).json(); if ('error' in r) throw new Error(`${method}: ${r.error}`); return r.ok; } }; });
+    await w.goto(`http://127.0.0.1:${port}/`);
+  }
+  w.setDefaultTimeout(5000);
+}
+const native = (event, arg = '') => w.evaluate(([e, a]) => { window.dispatchEvent(new CustomEvent('native', { detail: [e, a] })); }, [event, arg]);
+async function stop() {
+  await native('closing');
+  if (real) await new Promise((r) => child.once('exit', r)); else { await w.waitForFunction(() => window.closed_); child.kill(); }
+  await browser.close().catch(() => {});
+}
+await start();
 const problems = [];
-const listen = () => { w.on('pageerror', (e) => problems.push(e.message)); w.on('console', (m) => { if (m.type() === 'error' && !/inline event handler|BLOCKED_BY_CLIENT/.test(m.text())) problems.push(m.text()); }); };
+const listen = () => { w.on('response', (r) => { if (r.status() === 404 && !r.url().includes('example.com')) problems.push(`404 ${r.url()}`); }); w.on('pageerror', (e) => problems.push(e.message)); w.on('console', (m) => { if (m.type() === 'error' && !/inline event handler|status of 404|Content Security Policy|content security/i.test(m.text())) problems.push(m.text()); }); };
 listen();
-const ready = () => w.waitForSelector('html[data-ready]', { timeout: 15000 });
+const ready = () => w.waitForSelector('html[data-ready]', { timeout: 20000 });
 await ready();
-w.setDefaultTimeout(5000);
 
 let passed = 0, failed = 0;
 const only = process.env.ONLY;
@@ -42,8 +67,8 @@ const saved = async () => { await w.evaluate(() => window.flushEdits()); };
 const caretEnd = async () => { await w.evaluate(() => { const e = window.hugerte.activeEditor; e.focus(); e.selection.select(e.getBody(), true); e.selection.collapse(false); }); };
 const selectText = (t) => w.evaluate((t) => { const e = window.hugerte.activeEditor; const wk = e.getDoc().createTreeWalker(e.getBody(), 4); while (wk.nextNode()) { const i = wk.currentNode.data.indexOf(t); if (i >= 0) { const r = e.getDoc().createRange(); r.setStart(wk.currentNode, i); r.setEnd(wk.currentNode, i + t.length); e.focus(); e.selection.setRng(r); return; } } throw new Error('no text ' + t); }, t);
 const tool = (label) => w.locator(`.toolbar [aria-label="${label}"]`).click();
-const stubOpen = (paths) => app.evaluate(({ dialog }, paths) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths }); }, paths);
-const menuPick = (label) => app.evaluate(({ Menu }, label) => { Menu.prototype.popup = function (o) { this.items.find((i) => i.label.startsWith(label)).click(); o.callback(); }; }, label);
+const stub = async (o) => (real ? writeFileSync(Stub, JSON.stringify(o)) : void await fetch(`http://127.0.0.1:${port}/stub`, { method: 'POST', body: JSON.stringify(o) }));
+const menuPick = (label) => w.click(`.pop.menu >> text=${label}`);
 
 await step('* create folder and template', async () => {
   await w.click('[aria-label="New folder"]'); await w.fill('dialog input', 'Invoices'); await w.click('dialog .primary');
@@ -123,32 +148,42 @@ await step('open in Outlook: asks, fills, leaves the template alone', async () =
   const labels = await w.locator('dialog label').allInnerTexts(); assert.deepEqual(labels.sort(), ['client email', 'recipient name']);
   await w.locator('dialog .field', { hasText: 'client email' }).locator('textarea').fill('c@example.com'); await w.locator('dialog .field', { hasText: 'recipient name' }).locator('textarea').fill('Ada & Co'); await w.click('dialog .primary');
   await w.waitForSelector('.toast:has-text("Opened in Outlook")'); assert.equal(raw(T), before);
-  const temp = await app.evaluate(({ app }) => app.getPath('temp')); const box = path.join(temp, 'email-template-manager'); const dir = readdirSync(box)[0]; const file = path.join(box, dir, readdirSync(path.join(box, dir))[0]);
+  const box = path.join(Temp, 'email-template-manager'); const dir = readdirSync(box)[0]; const file = path.join(box, dir, readdirSync(path.join(box, dir))[0]);
   assert.ok(file.endsWith(process.platform === 'darwin' ? '.emltpl' : '.eml')); const out = qp(readFileSync(file, 'utf8')); assert.match(out, /To: c@example\.com/); assert.match(out, /Ada &amp; Co/); assert.match(out, /IT01234567890/); assert.match(out, /Subject: Invoice of \d\d\/\d\d\/\d{4}/); assert.doesNotMatch(out, /\{\{/);
 });
 await step('preview', async () => { await w.click('.actions >> text=Preview'); const p = w.frameLocator('.preview'); await p.locator('text=IT01234567890').waitFor(); await shot('preview'); await w.keyboard.press('Escape'); });
 await step('renaming a value updates templates', async () => {
-  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
-  await w.click('.side-foot >> text=Placeholders'); await w.locator('.value-row').nth(1).locator('input').first().fill('tax_id'); await w.click('dialog .primary'); await w.waitForTimeout(900);
+  await w.click('.side-foot >> text=Placeholders'); await w.locator('.value-row').nth(1).locator('input').first().fill('tax_id'); await w.click('dialog .primary'); await w.click('dialog.confirm .primary'); await sleep(900);
   assert.match(html(T), /\{\{tax_id\}\}/); assert.doesNotMatch(html(T), /vat_number/); await f.locator('.ph', { hasText: 'tax_id' }).waitFor();
 });
-await step('HTML source', async () => { await tool('HTML source'); const v = await w.inputValue('dialog textarea'); assert.doesNotMatch(v, /base64/); await shot('source'); await w.fill('dialog textarea', v + '<p onclick="x()">From source<script>1</script></p>'); await w.click('dialog .primary'); await saved(); assert.match(html(T), /From source/); assert.doesNotMatch(html(T), /onclick|<script/); assert.match(html(T), /src="cid:/); });
+const code = () => w.evaluate(() => document.querySelector('.cm-content').cmTile?.view?.state.doc.toString() ?? document.querySelector('.cm-content').cmView.view.state.doc.toString());
+await step('HTML view: indented code, live both ways, layout unchanged', async () => {
+  const text = () => body().evaluate((b) => b.innerText.replace(/[\u200b\s]+/g, ' ')); const size = () => f.locator('table').last().evaluate((t) => [t.offsetWidth, t.offsetHeight].join());
+  const [t0, s0] = [await text(), await size()]; await saved(); const h0 = html(T);
+  await w.click('[data-view="code"]'); await w.waitForSelector('.cm-content'); assert.equal(await w.isVisible('.middle'), false); await shot('html');
+  const c = await code(); assert.doesNotMatch(c, /base64/); assert.match(c, /\n +<tr>\n +<td/); assert.match(c, /embedded:1/);
+  await w.click('.cm-content'); await w.keyboard.press(mod === 'Meta' ? 'Meta+ArrowDown' : 'Control+End'); await w.keyboard.press('Enter'); await w.keyboard.insertText('<p onclick="x()">From source<script>1</script></p>');
+  await f.locator('p:has-text("From source")').waitFor({ timeout: 2000 }); await saved(); assert.match(html(T), /From source/); assert.doesNotMatch(html(T), /onclick|<script|>\s*\n\s*<td/); assert.match(html(T), /src="cid:/);
+  await native('command', 'undo'); await f.locator('p:has-text("From source")').waitFor({ state: 'detached', timeout: 2000 });
+  await caretEnd(); await w.keyboard.type(' both ways'); await w.waitForFunction(() => document.querySelector('.cm-content').textContent.includes('both ways'), null, { timeout: 3000 }).catch(async () => assert.match(await code(), /both ways/));
+  for (let i = 0; i < 10; i++) await w.keyboard.press('Backspace');
+  await w.click('[data-view="design"]'); await w.waitForSelector('.middle'); assert.equal(await text(), t0); assert.equal(await size(), s0); await saved(); void h0;
+});
 await step('import, search, export', async () => {
   const src = path.join(root, 'Pack'); mkdirSync(path.join(src, 'Sub'), { recursive: true });
   const m = 'Subject: Buone feste\r\nX-Unsent: 1\r\nX-Priority: 1\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n<html><body style="font-family:Verdana"><p>Auguri</p><img src="https://example.com/x.png"></body></html>\r\n--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=a.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nUERG\r\n--b--\r\n';
-  writeFileSync(path.join(src, 'Sub', 'Feste.emltpl'), m); writeFileSync(path.join(src, 'x.txt'), 'x'); await stubOpen([src]); await w.click('.folder >> nth=0'); await w.click('.actions >> text=Import');
-  await w.waitForSelector('.toast:has-text("1 template imported")'); await w.waitForSelector('.notice:has-text("Images from the web")'); await w.waitForSelector('.file:has-text("a.pdf")'); await shot('imported');
+  writeFileSync(path.join(src, 'Sub', 'Feste.emltpl'), m); writeFileSync(path.join(src, 'x.txt'), 'x'); await stub({ files: src }); await w.click('.folder >> nth=0'); await w.click('.actions >> text=Import');
+  await w.waitForSelector('.toast:has-text("1 template imported")'); await w.waitForSelector('.notice:has-text("Images from the web")'); await w.waitForSelector('.file:has-text("a.pdf")'); await shot('imported'); const img = f.locator('img'); const rule = () => w.evaluate(async () => (await fetch(location.href)).headers.get('content-security-policy')); assert.doesNotMatch(await rule(), /https:/); await w.click('.notice >> text=Show images'); await w.waitForSelector('.notice', { state: 'detached' }); await ready(); assert.match(await rule(), /blob: https:/); await w.waitForSelector('.doc-title:has-text("Feste")'); assert.equal(await img.count(), 1);
   assert.equal(raw('Pack/Sub/Feste.emltpl'), m); await caretEnd(); await w.keyboard.type('!'); await saved(); assert.match(raw('Pack/Sub/Feste.emltpl'), /X-Priority: 1/); assert.match(raw('Pack/Sub/Feste.emltpl'), /UERG/); assert.match(html('Pack/Sub/Feste.emltpl'), /<p style="font-family: Verdana/);
   await w.fill('[aria-label="Search templates"]', 'auguri feste'); await w.waitForTimeout(300); assert.equal(await w.locator('.item').count(), 1); await w.fill('[aria-label="Search templates"]', ''); await w.waitForTimeout(300); assert.equal(await w.locator('.item').count(), 1);
-  const out = path.join(root, 'Out'); mkdirSync(out); await stubOpen([out]); await menuPick('Export'); await w.click('.folder:has-text("Pack")', { button: 'right' }); await w.click('dialog >> text=Keep placeholders'); await w.waitForSelector('.toast:has-text("exported")'); assert.ok(existsSync(path.join(out, 'Pack/Sub/Feste.emltpl')));
+  const out = path.join(root, 'Out'); mkdirSync(out); await stub({ folder: out }); await w.click('.folder:has-text("Pack")', { button: 'right' }); await shot('menu'); await menuPick('Export'); await w.click('dialog >> text=Keep placeholders'); await w.waitForSelector('.toast:has-text("exported")'); assert.ok(existsSync(path.join(out, 'Pack/Sub/Feste.emltpl')));
 });
 await step('rename, duplicate, drag to folder, delete, undo', async () => {
-  await w.click('.folder >> nth=0'); await menuPick('Duplicate'); await w.click('.item:has-text("Feste")', { button: 'right' }); await w.waitForSelector('.doc-title:has-text("Feste copy")');
+  await w.click('.folder >> nth=0'); await w.click('.item:has-text("Feste")', { button: 'right' }); await menuPick('Duplicate'); await w.waitForSelector('.doc-title:has-text("Feste copy")');
   await w.click('.doc-title'); await w.fill('dialog input', 'Pasqua'); await w.keyboard.press('Enter'); await w.waitForSelector('.item:has-text("Pasqua")'); assert.ok(existsSync(path.join(L, 'Pack/Sub/Pasqua.emltpl')));
   await w.dragAndDrop('.item:has-text("Pasqua")', '.folder:has-text("Invoices")'); await w.waitForTimeout(500); assert.ok(existsSync(path.join(L, 'Invoices/Pasqua.emltpl')));
-  await app.evaluate(({ shell }) => { shell.trashItem = async (p) => process.getBuiltinModule('node:fs').rmSync(p, { recursive: true }); });
-  await menuPick('Move to Trash'); await w.click('.item:has-text("Pasqua")', { button: 'right' }); await w.waitForSelector('.toast >> text=Undo'); assert.ok(!existsSync(path.join(L, 'Invoices/Pasqua.emltpl'))); await w.click('.toast >> text=Undo'); await w.waitForSelector('.item:has-text("Pasqua")'); assert.ok(existsSync(path.join(L, 'Invoices/Pasqua.emltpl')));
-  await w.click('.folder:has-text("Pack")', { button: 'right' }); await w.waitForTimeout(500); assert.ok(!existsSync(path.join(L, 'Pack')));
+  await w.click('.item:has-text("Pasqua")', { button: 'right' }); await menuPick('Move to Trash'); await w.waitForSelector('.toast >> text=Undo'); assert.ok(!existsSync(path.join(L, 'Invoices/Pasqua.emltpl'))); await w.click('.toast >> text=Undo'); await w.waitForSelector('.item:has-text("Pasqua")'); assert.ok(existsSync(path.join(L, 'Invoices/Pasqua.emltpl')));
+  await w.click('.folder:has-text("Pack")', { button: 'right' }); await menuPick('Move to Trash'); await w.click('dialog.confirm .primary'); await sleep(500); assert.ok(!existsSync(path.join(L, 'Pack')));
 });
 await step('save, duplicate and delete on the open template', async () => {
   await w.click('.folder >> nth=0'); await w.click('.item:has-text("Pasqua")'); await w.waitForSelector('.doc-title:has-text("Pasqua")'); await caretEnd(); await w.keyboard.type(' quick'); await w.click('.doc-actions >> text=Save'); await w.waitForSelector('.status[data-state="saved"]', { timeout: 700 }); assert.match(html('Invoices/Pasqua.emltpl'), /quick/);
@@ -157,18 +192,18 @@ await step('save, duplicate and delete on the open template', async () => {
   await w.click('.toast >> text=Undo'); await w.waitForSelector('.doc-title:has-text("Pasqua copy")');
   await w.setViewportSize({ width: 980, height: 640 }); await shot('narrow'); assert.ok(await w.evaluate(() => { return ['.doc-head > .icon-btn', '.top .primary'].every((q) => document.querySelector(q).getBoundingClientRect().right <= innerWidth - 8); })); await w.setViewportSize({ width: 1360, height: 860 });
 });
-await step('changes in Finder appear', async () => { writeFileSync(path.join(L, 'Outside.emltpl'), 'Subject: Outside\r\nContent-Type: text/html\r\n\r\n<p>hi</p>'); await w.click('.folder >> nth=0'); await w.waitForSelector('.item:has-text("Outside")', { timeout: 4000 }); });
+await step('changes in Finder appear', async () => { writeFileSync(path.join(L, 'Outside.emltpl'), 'Subject: Outside\r\nContent-Type: text/html\r\n\r\n<p>hi</p>'); if (!real) await native('changed'); await w.click('.folder >> nth=0'); await w.waitForSelector('.item:has-text("Outside")', { timeout: 4000 }); });
 await step('typing around a placeholder at the end of a line', async () => {
-  await w.click('.item:has-text("Invoice sent")'); const p = f.locator('p', { hasText: 'due' }).or(f.locator('li', { hasText: 'due' })).last();
+  await w.click('.item:has-text("Invoice sent")'); await w.waitForSelector('.doc-title:has-text("Invoice sent")'); await sleep(300); const p = f.locator('p', { hasText: 'due' }).or(f.locator('li', { hasText: 'due' })).last();
   const c = await p.locator('.ph').last().boundingBox();
   await w.mouse.click(c.x + c.width + 60, c.y + c.height / 2); await w.keyboard.type(' clicked'); await saved(); assert.match(html(T), /today\+10[^}]*\}\}( |&nbsp;|\u00a0)clicked/);
   for (let i = 0; i < 8; i++) await w.keyboard.press('Backspace'); await saved(); assert.match(html(T), /today\+10[^}]*\}\}<\//);
-  await w.evaluate(() => document.querySelectorAll('.item')[0].focus()); await p.click({ position: { x: 6, y: 6 } }); await w.keyboard.press('Meta+ArrowRight'); await w.keyboard.type(" keyed"); await saved(); assert.match(html(T), /today\+10[^}]*\}\}( |&nbsp;|\u00a0)keyed/);
+  await w.evaluate(() => document.querySelectorAll('.item')[0].focus()); await p.click({ position: { x: 6, y: 6 } }); await w.keyboard.press(mod === 'Meta' ? 'Meta+ArrowRight' : 'End'); await w.keyboard.type(" keyed"); await saved(); assert.match(html(T), /today\+10[^}]*\}\}( |&nbsp;|\u00a0)keyed/);
 });
-await step('settings and dark theme', async () => { await w.click('.side-foot >> text=Settings'); await w.selectOption('dialog select >> nth=0', 'dark'); await shot('settings'); await w.keyboard.press('Escape'); await w.click('.item:has-text("Invoice sent")'); await w.waitForTimeout(300); assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('dark'); await w.click('.brand'); await shot('about'); await w.keyboard.press('Escape'); });
+await step('settings and dark theme', async () => { await w.click('.side-foot >> text=Settings'); await w.selectOption('dialog select >> nth=0', 'dark'); await shot('settings'); await w.keyboard.press('Escape'); await w.click('.item:has-text("Invoice sent")'); await w.waitForTimeout(300); assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('dark'); await w.click('.brand'); await w.waitForSelector('dialog.about'); await shot('about'); await w.keyboard.press('Escape'); });
 await step('* edits made just before closing are kept', async () => {
-  await w.click('.item:has-text("Invoice sent")'); await caretEnd(); await w.keyboard.type(' last words'); await app.close(); assert.match(html(T), /last words/);
-  app = await start(); w = await app.firstWindow(); listen(); await ready(); assert.ok(statSync(path.join(root, 'User/settings.json')).size > 0); await app.close();
+  await w.click('.item:has-text("Invoice sent")'); await sleep(300); await caretEnd(); await w.keyboard.type(' last words'); await stop(); assert.match(html(T), /last words/);
+  await start(); listen(); await ready(); assert.ok(statSync(path.join(User, 'settings.json')).size > 0); await stop();
 });
 console.log(`\n${passed} passed, ${failed} failed`);
 if (problems.length) console.log('Window errors:', [...new Set(problems)].join('\n'));

@@ -1,23 +1,5 @@
-export interface MailPart {
-  /** Content-ID without angle brackets, when the HTML refers to this part. */
-  cid?: string;
-  filename: string;
-  mime: string;
-  data: Buffer;
-}
-
-/** A template file taken apart. `html` holds the whole document, with images as cid: references. */
-export interface Mail {
-  subject: string;
-  to: string;
-  cc: string;
-  bcc: string;
-  html: string;
-  inline: MailPart[];
-  attachments: MailPart[];
-  /** Header lines the app does not edit, kept word for word. */
-  extraHeaders: string[];
-}
+/** The parts of a message a person can edit as text, with images as cid: references. */
+export interface Fields { subject: string; to: string; cc: string; bcc: string; html: string }
 
 /** What the editor window works on. Images are data: URIs and only the inside of <body> is editable. */
 export interface TemplateDoc {

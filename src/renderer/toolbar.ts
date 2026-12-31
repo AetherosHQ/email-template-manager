@@ -1,6 +1,7 @@
 import type { Settings } from '../shared/types';
 import { button, closePopover, field, h, icon, iconButton, popover, select, sheet, toast, type IconName } from './dom';
-import { change, currentTable, ed, insertPicture, insertTable, selectedImage, setSource, sourceOf } from './editor';
+import { api } from './bridge';
+import { change, currentTable, ed, insertPicture, insertTable, selectedImage } from './editor';
 import { setBorders, type Choice } from './borders';
 import { isSvg, toPicture, type Picture } from './images';
 import { S } from './strings';
@@ -171,19 +172,10 @@ export function linkDialog(): void {
   url.focus();
 }
 
-export function sourceDialog(): void {
-  const images: string[] = [];
-  // Embedded images are long: show a short name for each and put the data back on apply.
-  const short = sourceOf().replace(/data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]+/g, (d) => { let i = images.indexOf(d); if (i < 0) i = images.push(d) - 1; return `embedded:${i + 1}`; });
-  const box = h('textarea', { class: 'input mono source', spellcheck: 'false', 'aria-label': S.source });
-  box.value = short.replace(/(<\/(?:p|div|tr|table|ul|ol|li|h\d|tbody|thead)>)(?=<)/g, '$1\n');
-  const el = sheet(S.source, [box], [button(S.cancel, () => el.close(), { kind: 'ghost' }), button(S.apply, () => { setSource(box.value.replace(/embedded:(\d+)/g, (w, n: string) => images[Number(n) - 1] ?? w)); el.close(); ed.dispatch('change'); }, { kind: 'primary' })], { wide: true });
-}
-
 async function fonts(): Promise<string[]> {
   if (installed) return installed;
   const safe = new Set(SAFE_FONTS.map(([, n]) => n));
-  try { installed = [...new Set((await (window as unknown as { queryLocalFonts(): Promise<{ family: string }[]> }).queryLocalFonts()).map((f) => f.family))].filter((f) => !safe.has(f) && !f.startsWith('.')).sort(); } catch { installed = []; }
+  try { installed = [...new Set(await api.fonts())].filter((f) => !safe.has(f) && !f.startsWith('.')).sort(); } catch { installed = []; }
   return installed;
 }
 
@@ -219,7 +211,7 @@ export function buildToolbar(get: () => Settings, save: (c: string[]) => void, p
     menuButton('spacing', S.spacing, () => ['1', '1.15', '1.3', '1.5', '2'].map((v) => h('button', { type: 'button', class: 'line', onclick: () => { closePopover(); exec('LineHeight', v); } }, v)), 'list narrow'),
     command('bullets', S.bullets, 'InsertUnorderedList', 'InsertUnorderedList'), command('numbers', S.numbers, 'InsertOrderedList', 'InsertOrderedList'), command('outdent', S.outdent, 'Outdent'), command('indent', S.indent, 'Indent'), sep(),
     iconButton('link', S.link, linkDialog), menuButton('image', S.image, imagePanel, 'form'), menuButton('table', S.table, tablePanel, 'form'), menuButton('borders', S.borders, borderPanel, 'form'), ph, sep(),
-    command('clear', S.clear, 'RemoveFormat'), iconButton('code', S.source, sourceDialog));
+    command('clear', S.clear, 'RemoveFormat'));
   return bar;
 }
 export const refreshToolbar = () => { if (ed?.initialized) for (const s of states) try { s(); } catch { /* selection between states */ } };

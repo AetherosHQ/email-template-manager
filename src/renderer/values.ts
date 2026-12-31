@@ -1,6 +1,7 @@
 import type { CustomValue, Settings, TemplateDoc } from '../shared/types';
 import { BUILT_IN, LANGUAGES, NAME, parsePlaceholder, resolve } from '../shared/placeholders';
-import { api, button, closePopover, fail, field, h, iconButton, popover, select, sheet, toast } from './dom';
+import { api } from './bridge';
+import { confirm, button, closePopover, fail, field, h, iconButton, popover, select, sheet, toast } from './dom';
 import { SAFE_FONTS } from './toolbar';
 import { S } from './strings';
 
@@ -78,7 +79,7 @@ export function valuesSheet(get: () => Settings, save: (s: Settings) => Promise<
       await beforeRename();
       for (const r of rows.filter((x) => x.was && x.was !== x.v.name)) {
         const n = (await api.using(r.was)).length;
-        if (n && await api.confirm(S.updateUses(n, r.was, r.v.name), S.updateUsesDetail, S.update)) await api.renameValue(r.was, r.v.name);
+        if (n && await confirm(S.updateUses(n, r.was, r.v.name), S.updateUsesDetail, S.update)) await api.renameValue(r.was, r.v.name);
       }
     } catch (e) { fail(e); }
   };

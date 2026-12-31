@@ -1,9 +1,11 @@
 import './style.css';
 import type { LibraryTree, Settings, TemplateDoc, TemplateInfo } from '../shared/types';
 import { PLACEHOLDER } from '../shared/placeholders';
-import { api, button, fail, h, icon, iconButton, prompt, sheet, toast } from './dom';
-import { change, changedBody, currentBody, ed, hasRemoteImages, inlineFonts, insertPlaceholder, markSaved, reloadRemote, setDoc, startEditor } from './editor';
-import { buildToolbar, confirmSvg, insertImage, linkDialog, openMenu, refreshToolbar, sourceDialog } from './toolbar';
+import { api, mac, onNative } from './bridge';
+import { applyCode, codeFocused, codeOpen, codePane, codeSearch, codeUndo, refreshCode, toggleCode } from './code';
+import { button, confirm, contextMenu, dropped, fail, h, icon, iconButton, prompt, sheet, toast } from './dom';
+import { change, changedBody, currentBody, ed, hasRemoteImages, insertPlaceholder, markSaved, setDoc, startEditor } from './editor';
+import { buildToolbar, confirmSvg, insertImage, linkDialog, openMenu, refreshToolbar } from './toolbar';
 import { askValues, placeholderMenu, previewSheet, settingsSheet, valuesSheet } from './values';
 import { shrink } from './images';
 import { S } from './strings';
@@ -18,6 +20,7 @@ let selected = new Set<string>();
 let dirtyFields = false;
 let dirty = false;
 let timer = 0;
+let remote = false; // pictures from the web are shown for the open template
 let queue: Promise<unknown> = Promise.resolve();
 
 const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
@@ -62,21 +65,30 @@ function paint(input: HTMLInputElement): void {
 }
 const line = (label: string, input: HTMLInputElement, extra?: HTMLElement) => h('div', { class: 'line-field' }, h('label', { onclick: () => input.focus() }, label), h('div', { class: 'overlay' }, h('div', { class: 'back', 'aria-hidden': 'true' }), input), extra);
 
+function viewButton(code: boolean): HTMLButtonElement { return h('button', { type: 'button', 'data-active': String(!code), 'data-view': code ? 'code' : 'design', onclick: () => setView(code) }, code ? S.viewCode : S.viewDesign); }
+/** Design, or the HTML beside a live view of the message. */
+function setView(code: boolean): void {
+  if (!current && code) return;
+  document.querySelector('main')!.classList.toggle('coding', code);
+  work.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => { b.dataset.active = String((b.dataset.view === 'code') === code); });
+  toggleCode(code);
+}
+
 const toolbar = buildToolbar(() => settings, (c) => void saveSettings({ ...settings, colours: c }), (a) => showPlaceholders(a));
 const work = h('section', { class: 'work', hidden: true },
-  h('div', { class: 'doc-head' }, title, status, h('div', { class: 'doc-actions' },
+  h('div', { class: 'doc-head' }, title, status, h('div', { class: 'seg views', role: 'group', 'aria-label': S.view }, viewButton(false), viewButton(true)), h('div', { class: 'doc-actions' },
     button(S.save, () => void save(), { icon: 'save', kind: 'ghost' }), button(S.duplicate, () => current && void duplicate(current.path), { icon: 'copy', kind: 'ghost' }), button(S.delete, () => current && void trash([current.path]), { icon: 'trash', kind: 'ghost' })), iconButton('more', S.more, (e) => void templateMenu(current ? [current.path] : [], e))),
   h('div', { class: 'fields' }, line(S.to, fields.to, moreCopies), copies, line(S.subject, fields.subject)),
-  toolbar, notices, h('div', { class: 'canvas' }, target), files);
+  toolbar, notices, h('div', { class: 'panes' }, codePane, h('div', { class: 'canvas' }, target)), files);
 copies.append(line(S.cc, fields.cc), line(S.bcc, fields.bcc));
 const empty = h('section', { class: 'blank' }, h('div', { class: 'mark big' }), h('p', {}, S.pick), button(S.newTemplate, () => void create(), { icon: 'plus' }));
 const openButton = button(S.open, () => void openOutlook(), { kind: 'primary', icon: 'send' });
 const previewButton = button(S.preview, () => void preview(), { icon: 'eye' });
 
 document.body.append(
-  h('header', { class: `top ${api.platform}` },
+  h('header', { class: `top ${mac ? 'darwin' : ''}`, 'data-tauri-drag-region': 'true' },
     h('button', { type: 'button', class: 'brand', 'aria-label': S.about, onclick: () => void about() }, h('span', { class: 'mark' }), h('span', { class: 'word' }, S.app)),
-    h('div', { class: 'actions' }, button(S.newTemplate, () => void create(), { icon: 'plus' }), button(S.import, () => void importDialog(), { icon: 'download' }), button(S.export, () => void exportSheet(), { icon: 'upload' })),
+    h('div', { class: 'actions', 'data-tauri-drag-region': 'true' }, button(S.newTemplate, () => void create(), { icon: 'plus' }), button(S.import, () => void importDialog(), { icon: 'download' }), button(S.export, () => void exportSheet(), { icon: 'upload' })),
     h('div', { class: 'actions right' }, previewButton, openButton)),
   h('main', {},
     h('aside', { class: 'side' }, h('div', { class: 'side-head' }, h('span', { class: 'cap' }, S.folders), iconButton('folderPlus', S.newFolder, () => void createFolder(folder ?? ''))), folderList,
@@ -90,7 +102,7 @@ const shown = (): TemplateInfo[] => tree.templates.filter((t) => (matches ? matc
 function draw(): void {
   const row = (path: string | null, name: string, depth: number, n: number) => {
     const el = h('button', { type: 'button', class: 'folder', style: `padding-left:${14 + depth * 16}px`, 'data-active': String(!matches && folder === path), draggable: path ? 'true' : undefined,
-      onclick: () => { folder = path; clearSearch(); draw(); }, ondblclick: () => path && void rename(path), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); void folderMenu(path ?? ''); },
+      onclick: () => { folder = path; clearSearch(); draw(); }, ondblclick: () => path && void rename(path), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); void folderMenu(path ?? '', e); },
       ondragstart: (e: DragEvent) => e.dataTransfer?.setData('application/x-library', JSON.stringify([path])) }, icon(path === null ? 'inbox' : 'folder'), h('span', {}, name), h('small', {}, String(n)));
     dropZone(el, path ?? '');
     return el;
@@ -139,7 +151,7 @@ function dropZone(el: HTMLElement, to: string): void {
     el.classList.remove('drop');
     const own = e.dataTransfer?.getData('application/x-library');
     if (own) void move(JSON.parse(own) as string[], to);
-    else void importFiles([...(e.dataTransfer?.files ?? [])], to);
+    else void importFiles(dropped(e.dataTransfer), to);
   });
 }
 
@@ -156,7 +168,7 @@ async function outsideChange(): Promise<void> {
   await refresh();
   if (!current) return;
   const now = tree.templates.find((t) => t.path === current!.path);
-  if (!now) { current = null; draw(); } else if (now.mtime !== current.mtime && !dirty) await open(current.path, true);
+  if (!now) { current = null; setView(false); draw(); } else if (now.mtime !== current.mtime && !dirty) await open(current.path, true);
 }
 
 function clearSearch(): void { query = searchBox.value = ''; matches = null; }
@@ -164,9 +176,9 @@ function clearSearch(): void { query = searchBox.value = ''; matches = null; }
 async function open(path: string, force = false): Promise<void> {
   if (!force && current?.path === path) return;
   await flush();
+  if (remote && current && current.path !== path) return restart(path, false);
   try {
     const { doc, mtime } = await api.open(path);
-    await api.allowRemote(false);
     current = { path, mtime, doc };
     work.hidden = false;
     empty.hidden = true;
@@ -180,11 +192,20 @@ async function open(path: string, force = false): Promise<void> {
     showStatus('');
     files.replaceChildren(...doc.attachments.map((a) => h('span', { class: 'file' }, icon('clip'), a.filename)));
     notices.replaceChildren();
-    if (hasRemoteImages()) notice(S.remote, S.remoteShow, async (el) => { await api.allowRemote(true); el.remove(); reloadRemote(); });
+    if (!remote && hasRemoteImages()) notice(S.remote, S.remoteShow, () => void restart(path, true).catch(fail));
+    refreshCode(true);
     sizeNotice(tree.templates.find((t) => t.path === path)?.size ?? 0);
     draw();
     refreshToolbar();
   } catch (e) { fail(e); }
+}
+
+/** The window's rules are set when it loads, so a change to web pictures loads it again on the same template. */
+async function restart(path: string, allow: boolean): Promise<void> {
+  await flush();
+  await api.allowRemote(allow);
+  sessionStorage.setItem('restart', JSON.stringify({ path, remote: allow, folder, code: codeOpen() }));
+  location.reload();
 }
 
 function notice(text: string, action: string, run: (el: HTMLElement) => void, id = ''): void {
@@ -224,6 +245,7 @@ function touch(): void {
 
 /** Write pending edits. Calls run one after another, so a save never overtakes another. */
 function flush(): Promise<void> {
+  applyCode();
   window.clearTimeout(timer);
   const job = queue.then(async () => {
     if (!current || !dirty) return;
@@ -298,14 +320,14 @@ async function trash(paths: string[]): Promise<void> {
   if (!paths.length) return;
   const isFolder = paths.length === 1 && tree.folders.includes(paths[0]!);
   const n = isFolder ? tree.templates.filter((t) => inside(t.path, paths[0]!)).length : paths.length;
-  if (isFolder && n && !await api.confirm(S.deleteFolder(base(paths[0]!)), S.deleteFolderDetail(n), S.trash)) return;
-  if (!isFolder && n > 1 && !await api.confirm(S.deleteMany(n), '', S.trash)) return;
+  if (isFolder && n && !await confirm(S.deleteFolder(base(paths[0]!)), S.deleteFolderDetail(n), S.trash)) return;
+  if (!isFolder && n > 1 && !await confirm(S.deleteMany(n), '', S.trash)) return;
   try {
     await flush();
     let undo = false;
     for (const p of paths) {
       undo = (await api.trash(p)).undo;
-      if (current && inside(current.path, p)) current = null;
+      if (current && inside(current.path, p)) { current = null; setView(false); }
       if (folder && inside(folder, p)) folder = dirOf(p) || null;
     }
     await refresh();
@@ -320,7 +342,7 @@ async function afterImport(r: { added: string[]; skipped: string[] } | null): Pr
   if (r.added[0]) { folder = dirOf(r.added[0]) || null; await open(r.added[0]); }
 }
 const importDialog = () => api.importDialog(folder ?? '').then(afterImport).catch(fail);
-const importFiles = (list2: File[], to = folder ?? '') => (list2.length ? api.importPaths(list2.map((f) => api.pathOf(f)).filter(Boolean), to).then(afterImport).catch(fail) : Promise.resolve());
+const importFiles = (list2: Promise<[string, string][]>, to = folder ?? '') => list2.then((l) => (l.length ? api.importData(l, to).then(afterImport) : undefined)).catch(fail);
 
 async function ask(paths: string[], action: string): Promise<Record<string, string> | null> {
   const r = await api.report(paths);
@@ -357,23 +379,23 @@ async function openOutlook(): Promise<void> {
 }
 async function preview(): Promise<void> {
   if (!current) return;
-  try { await flush(); previewSheet((await api.preview(current.path, {})).doc, () => void openOutlook()); } catch (e) { fail(e); }
+  try { await flush(); previewSheet(await api.preview(current.path, {}), () => void openOutlook()); } catch (e) { fail(e); }
 }
 
-async function templateMenu(paths: string[], _e: Event): Promise<void> {
+async function templateMenu(paths: string[], e: MouseEvent): Promise<void> {
   if (!paths.length) return;
   const one = paths.length === 1;
-  const id = await api.menu([
+  const id = await contextMenu(e, [
     ...(one ? [{ id: 'rename', label: S.rename }, { id: 'duplicate', label: S.duplicate }] : []), { id: 'export', label: `${S.export}…` },
-    ...(one ? [{ id: 'reveal', label: api.platform === 'darwin' ? S.reveal : S.revealWin }] : []), { id: '', label: '', separator: true }, { id: 'trash', label: S.trash }]);
+    ...(one ? [{ id: 'reveal', label: mac ? S.reveal : S.revealWin }] : []), null, { id: 'trash', label: S.trash }]);
   if (id === 'rename') await rename(paths[0]!);
   if (id === 'duplicate') await duplicate(paths[0]!);
   if (id === 'export') exportSheet(paths);
   if (id === 'reveal') await api.reveal(paths[0]!);
   if (id === 'trash') await trash(paths);
 }
-async function folderMenu(path: string): Promise<void> {
-  const id = await api.menu([{ id: 'new', label: S.newFolder }, ...(path ? [{ id: 'rename', label: S.rename }] : []), { id: 'export', label: `${S.export}…` }, { id: 'reveal', label: api.platform === 'darwin' ? S.reveal : S.revealWin }, ...(path ? [{ id: '', label: '', separator: true }, { id: 'trash', label: S.trash }] : [])]);
+async function folderMenu(path: string, e: MouseEvent): Promise<void> {
+  const id = await contextMenu(e, [{ id: 'new', label: S.newFolder }, ...(path ? [{ id: 'rename', label: S.rename }] : []), { id: 'export', label: `${S.export}…` }, { id: 'reveal', label: mac ? S.reveal : S.revealWin }, ...(path ? [null, { id: 'trash', label: S.trash }] : [])]);
   if (id === 'new') await createFolder(path);
   if (id === 'rename') await rename(path);
   if (id === 'export') exportSheet([path]);
@@ -415,33 +437,37 @@ async function about(): Promise<void> {
 
 /* ── Start ── */
 let searchTimer = 0;
+let codeTimer = 0;
 searchBox.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(async () => { query = searchBox.value.trim(); matches = query ? new Set(await api.search(query)) : null; draw(); }, 120); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme);
 document.addEventListener('dragover', (e) => e.preventDefault());
-document.addEventListener('drop', (e) => { e.preventDefault(); void importFiles([...(e.dataTransfer?.files ?? [])]); });
-document.addEventListener('import-files', (e) => void importFiles((e as CustomEvent<File[]>).detail));
+document.addEventListener('drop', (e) => { e.preventDefault(); void importFiles(dropped(e.dataTransfer)); });
+document.addEventListener('import-files', (e) => void importFiles((e as CustomEvent<Promise<[string, string][]>>).detail));
 dropZone(list, '');
 list.addEventListener('drop', (e) => e.stopPropagation(), true);
 
 const commands: Record<string, () => unknown> = {
   new: create, 'new-folder': () => createFolder(folder ?? ''), import: importDialog, export: () => exportSheet(), save, preview, outlook: openOutlook, settings: showSettings, values: showValues, about,
-  undo: () => (document.activeElement?.matches('input,textarea') ? document.execCommand('undo') : current && ed.execCommand('Undo')), redo: () => (document.activeElement?.matches('input,textarea') ? document.execCommand('redo') : current && ed.execCommand('Redo')),
-  search: () => searchBox.focus(), placeholder: () => showPlaceholders(toolbar.querySelector('.labelled')!), image: () => current && insertImage(), link: () => current && linkDialog(), table: () => current && openMenu('table'), source: () => current && sourceDialog(),
+  undo: () => (codeFocused() ? codeUndo(true) : document.activeElement?.matches('input,textarea') ? document.execCommand('undo') : current && ed.execCommand('Undo')), redo: () => (codeFocused() ? codeUndo(false) : document.activeElement?.matches('input,textarea') ? document.execCommand('redo') : current && ed.execCommand('Redo')),
+  search: () => (codeOpen() ? codeSearch() : searchBox.focus()), placeholder: () => showPlaceholders(toolbar.querySelector('.labelled')!), image: () => current && insertImage(), link: () => current && linkDialog(), table: () => current && openMenu('table'), source: () => setView(!codeOpen()),
 };
 
 void (async () => {
   settings = await api.settings();
   theme();
-  await startEditor(target, { change: touch, state: refreshToolbar, chip: editChip, svg: confirmSvg });
-  ed.on('focus', () => { lastField = null; });
+  await startEditor(target, { change: () => { touch(); window.clearTimeout(codeTimer); codeTimer = window.setTimeout(refreshCode, 300); }, state: refreshToolbar, chip: editChip, svg: confirmSvg });
+  ed.on('focus', () => { lastField = null; applyCode(); refreshCode(); });
   ed.on('mousedown', () => document.dispatchEvent(new MouseEvent('mousedown')));
-  api.on('changed', () => void outsideChange().catch(fail));
-  api.on('command', (id) => {
+  onNative((event, id) => {
+    if (event === 'changed') return void outsideChange().catch(fail);
+    if (event === 'closing') return void flush().finally(() => api.close());
     if (id.startsWith('imported:')) { void refresh().then(() => open(id.slice(9))); return; }
     if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(id)) return;
     void commands[id]?.();
   });
   await refresh();
+  const back = JSON.parse(sessionStorage.getItem('restart') ?? 'null') as { path: string; remote: boolean; folder: string | null; code: boolean } | null;
+  sessionStorage.removeItem('restart');
+  if (back) { ({ remote, folder } = back); await open(back.path); setView(back.code); } else await api.allowRemote(false);
   document.documentElement.dataset.ready = 'true';
-})().catch(fail);
-void inlineFonts;
+})().catch(fail).finally(() => void api.ready());

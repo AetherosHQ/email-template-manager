@@ -1,0 +1,48 @@
+name: Build and test
+on:
+  push:
+    branches: [main, rust]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: windows-${{ hashFiles('app/Cargo.lock') }}
+      - run: npm ci
+      - run: npx tsc && npm test
+      - run: cargo test --lib --manifest-path app/Cargo.toml
+      - run: npm run pack:win
+      - name: Every feature in the real app
+        shell: bash
+        run: APP=app/target/release/email-template-manager.exe SHOTS=shots node test/e2e/run.mjs
+      - name: Install, start and remove
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem app/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $dir = "$env:LOCALAPPDATA\Email Template Manager"
+          Get-ChildItem $dir | Format-Table Name, Length
+          $p = Start-Process "$dir\email-template-manager.exe" -PassThru
+          Start-Sleep 8
+          if ($p.HasExited) { throw 'The installed app stopped' }
+          Get-Process email-template-manager, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Name, WorkingSet64
+          (Get-ItemProperty 'HKCU:\Software\Classes\.emltpl' -ErrorAction SilentlyContinue).'(default)'
+          Stop-Process $p
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            app/target/release/bundle/nsis/*.exe
+            shots

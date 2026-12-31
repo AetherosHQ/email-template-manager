@@ -1,8 +1,6 @@
-import type { Bridge } from '../shared/api';
 import { S } from './strings';
 
-declare global { interface Window { api: Bridge; flushEdits?: () => Promise<void>; hugerte: any } }
-export const api = window.api;
+declare global { interface Window { flushEdits?: () => Promise<void>; hugerte: any } }
 
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, unknown>;
@@ -122,6 +120,34 @@ export function prompt(title: string, value: string, action: string): Promise<st
   });
 }
 
+/** Ask before something that cannot be taken back in one step. */
+export function confirm(message: string, detail: string, action: string): Promise<boolean> {
+  return new Promise((done) => {
+    let yes = false;
+    const el = sheet(message, detail ? [h('p', { class: 'lead' }, detail)] : [], [button(S.cancel, () => el.close(), { kind: 'ghost' }), button(action, () => { yes = true; el.close(); }, { kind: 'primary' })], { onclose: () => done(yes), class: 'confirm' });
+  });
+}
+
+/** The menu for a right-click or the ••• button. Resolves to the id picked, or null. */
+export interface MenuEntry { id: string; label: string }
+export function contextMenu(e: MouseEvent, items: (MenuEntry | null)[]): Promise<string | null> {
+  return new Promise((done) => {
+    const from = document.activeElement as HTMLElement | null;
+    let picked: string | null = null;
+    const list = items.map((i) => (i ? h('button', { type: 'button', class: 'line', role: 'menuitem', onclick: () => { picked = i.id; close(); } }, i.label) : h('hr')));
+    const at = (e.currentTarget as Element | null)?.classList.contains('icon-btn') ? (e.currentTarget as Element) : new DOMRect(e.clientX, e.clientY - 6, 0, 0);
+    const close = popover(at, list, { class: 'list menu', onclose: () => { from?.focus(); done(picked); } });
+    const buttons = list.filter((b): b is HTMLButtonElement => b.nodeName === 'BUTTON');
+    buttons[0]?.parentElement?.addEventListener('keydown', (k) => {
+      const step = k.key === 'ArrowDown' ? 1 : k.key === 'ArrowUp' ? -1 : 0;
+      if (!step) return;
+      k.preventDefault();
+      buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement) + step + buttons.length) % buttons.length]!.focus();
+    });
+    if (buttons[0]?.isConnected) buttons[0].focus({ focusVisible: false } as FocusOptions); else done(null);
+  });
+}
+
 /* Popovers, one at a time */
 let closePop: (() => void) | null = null;
 export function popover(anchor: Element | DOMRect, content: Child[], o: { class?: string; onclose?: () => void } = {}): () => void {
@@ -173,3 +199,31 @@ document.addEventListener('mouseover', (e) => {
   }, 450);
 });
 document.addEventListener('mousedown', () => { window.clearTimeout(tipTimer); tip.hidden = true; });
+
+/** Read what was dropped, folders included. Files that are not templates are listed without their contents. */
+export async function dropped(data: DataTransfer | null): Promise<[string, string][]> {
+  // The list empties once the event is over, so the entries are taken first.
+  const entries = [...(data?.items ?? [])].map((i) => i.webkitGetAsEntry()).filter((e): e is FileSystemEntry => !!e);
+  const out: [string, string][] = [];
+  const visit = async (e: FileSystemEntry, dir: string): Promise<void> => {
+    if (e.name.startsWith('.')) return;
+    if (e.isDirectory) {
+      const reader = (e as FileSystemDirectoryEntry).createReader();
+      for (;;) {
+        const some = await new Promise<FileSystemEntry[]>((ok, no) => reader.readEntries(ok, no));
+        if (!some.length) return;
+        for (const c of some) await visit(c, `${dir}${e.name}/`);
+      }
+    }
+    if (!/\.(emltpl|eml)$/i.test(e.name)) { out.push([dir + e.name, '']); return; }
+    const file = await new Promise<File>((ok, no) => (e as FileSystemFileEntry).file(ok, no));
+    const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+    out.push([dir + e.name, url.slice(url.indexOf(',') + 1)]);
+  };
+  for (const e of entries) await visit(e, '');
+  return out;
+}
+// Safari's engine does not focus a button on click; the lists need it for the arrow and Delete keys.
+document.addEventListener('click', (e) => (e.target as Element).closest?.<HTMLElement>('button.item, button.folder')?.focus({ preventScroll: true }), true);
+// The browser's own menu (Reload, Back) stays away; text fields keep theirs.
+document.addEventListener('contextmenu', (e) => { if (!(e.target as Element).closest?.('input, textarea, .cm-content')) e.preventDefault(); });

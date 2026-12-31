@@ -2,7 +2,7 @@ import type { TemplateDoc } from '../shared/types';
 import { PLACEHOLDER } from '../shared/placeholders';
 import { isImage, toPicture, type Picture } from './images';
 import { S } from './strings';
-import { toast } from './dom';
+import { dropped, toast } from './dom';
 
 export interface EditorHooks { change(): void; state(): void; chip(el: HTMLElement): void; svg(p: Picture): Promise<Picture | null> }
 
@@ -133,8 +133,7 @@ export async function startEditor(target: HTMLElement, hooks: EditorHooks): Prom
         const range = editor.getDoc().caretRangeFromPoint(e.clientX, e.clientY);
         if (range) editor.selection.setRng(range);
         if (imgs.length) void files(imgs);
-        const rest = all.filter((f) => !isImage(f));
-        if (rest.length) document.dispatchEvent(new CustomEvent('import-files', { detail: rest }));
+        if (all.some((f) => !isImage(f))) document.dispatchEvent(new CustomEvent('import-files', { detail: dropped(e.dataTransfer) }));
       }, true);
     },
   });
@@ -186,7 +185,7 @@ export function changedBody(): string | null {
 export const markSaved = () => { baseline = content(); };
 export const currentBody = () => { inlineFonts(); return content(); };
 export const sourceOf = () => content();
-export function setSource(html: string): void { ed.undoManager.transact(() => ed.setContent(clean(html), { format: 'raw' })); }
+export function setSource(html: string): void { ed.undoManager.transact(() => ed.setContent(clean(html), { format: 'raw' })); ed.nodeChanged(); }
 
 /**
  * Outlook ignores a font set on the whole message, so each paragraph and cell carries its own.
@@ -239,4 +238,3 @@ export function insertTable(rows: number, cols: number): void {
 }
 
 export const hasRemoteImages = (): boolean => /(?:src|background)\s*=\s*["']https?:|url\(\s*["']?https?:/i.test(ed.getContent());
-export function reloadRemote(): void { for (const i of ed.getBody().querySelectorAll('img') as NodeListOf<HTMLImageElement>) if (/^https?:/.test(i.src)) i.src = i.getAttribute('src')!; }

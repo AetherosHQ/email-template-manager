@@ -1,0 +1,46 @@
+[package]
+name = "email-template-manager"
+version = "0.2.0"
+description = "Create, edit and organise Outlook email templates"
+authors = ["Hoang Huynh \"Aetheros\""]
+license = "MIT"
+repository = "https://github.com/AetherosHQ/email-template-manager"
+edition = "2024"
+publish = false
+
+[lib]
+name = "etm"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.22"
+encoding_rs = "0.8"
+fontdb = { version = "0.23", default-features = false, features = ["fs", "memmap"] }
+notify = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+trash = "5"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tiny_http = "0.12"
+
+[features]
+# Runs a script inside the real window, for the smoke test. Never part of a release.
+probe = []
+
+[profile.dev]
+debug = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
