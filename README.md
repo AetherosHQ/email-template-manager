@@ -4,6 +4,8 @@ Create, edit and organise Outlook email templates (`.emltpl`), fill in dates and
 
 ![The template library and editor](docs/screenshot.png)
 
+![The HTML view, with code beside the message](docs/html-view.png)
+
 It is written in Rust with [Tauri](https://tauri.app) and uses the browser engine already in macOS and Windows, so the app takes a few megabytes. The Mac version needs macOS 13 or later on Apple silicon. The Windows version needs Windows 10 or 11.
 
 ## Features

@@ -19,8 +19,9 @@ let child, browser, w, port;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function start() {
   if (real) {
-    child = spawn(real, [], { env: { ...process.env, TM_USER_DATA: User, TM_LIBRARY: L, TM_TEST: Stub, TEMP: Temp, TMP: Temp, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333', WEBVIEW2_USER_DATA_FOLDER: path.join(root, 'WebView') }, stdio: 'inherit' });
-    for (let i = 0; !browser?.isConnected(); i++) { await sleep(500); try { browser = await chromium.connectOverCDP('http://127.0.0.1:9333'); } catch (e) { if (i > 60) throw e; } }
+    child = spawn(real, [], { env: { ...process.env, TM_USER_DATA: User, TM_LIBRARY: L, TM_TEST: Stub, TEMP: Temp, TMP: Temp, TM_PORT: '9333' }, stdio: 'inherit' });
+    child.on('exit', (code) => console.log(`The app ended with code ${code}`));
+    for (let i = 0; !browser?.isConnected(); i++) { await sleep(500); try { browser = await chromium.connectOverCDP('http://127.0.0.1:9333'); } catch (e) { if (i > 60 || child.exitCode !== null) throw e; } }
     for (let i = 0; !(w = browser.contexts()[0]?.pages()[0]) && i < 40; i++) await sleep(250);
   } else {
     child = spawn(process.env.SERVE ?? 'app/target/debug/examples/serve', ['dist/ui', User, L, Temp], { stdio: ['ignore', 'pipe', 'inherit'] });

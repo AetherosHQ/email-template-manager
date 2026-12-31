@@ -139,6 +139,9 @@ fn setup(app: &AppHandle) -> Result<()> {
         .on_web_resource_request(move |_, res| { if let Ok(v) = HeaderValue::from_str(&policy(handle.state::<Desktop>().remote.load(Ordering::Relaxed))) { res.headers_mut().insert(CONTENT_SECURITY_POLICY, v); } });
     #[cfg(target_os = "macos")]
     let w = w.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true).traffic_light_position(tauri::LogicalPosition::new(18.0, 26.0));
+    // The automated test drives the window through this port.
+    #[cfg(windows)]
+    let w = match std::env::var("TM_PORT") { Ok(port) if Desktop::test() => w.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}")), _ => w };
     let w = w.build()?;
     let handle = app.clone();
     w.on_window_event(move |e| if let WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); leave(&handle); });
