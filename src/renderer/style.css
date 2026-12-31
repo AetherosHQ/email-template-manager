@@ -258,7 +258,15 @@ button.side:hover { background: var(--ae-surface-3); }
 @media (max-width: 1100px) { .top { gap: 12px; } .word { font-size: 20px; } .doc-head { gap: 6px; } .doc-actions .btn { padding: 0 6px; gap: 6px; } .views button { padding: 4px 8px; } }
 @media (max-width: 1180px) { main { grid-template-columns: 184px 220px minmax(0, 1fr); } }
 @media (max-width: 1480px) { main.inspecting:not(.coding) { grid-template-columns: 172px 212px minmax(0, 1fr); } }
-@media (max-width: 1180px) { main.inspecting:not(.coding) { grid-template-columns: 212px minmax(0, 1fr); } main.inspecting > aside.side.side { display: none; } }
+/* A small window with the sidebar open: the folders shrink to their icons. */
+@media (max-width: 1180px) {
+  main.inspecting:not(.coding) { grid-template-columns: 48px 200px minmax(0, 1fr); }
+  main.inspecting .side-head { justify-content: center; padding: 0; }
+  main.inspecting .side-head .cap, main.inspecting .folder > :not(.icon), main.inspecting .side-foot .btn > :not(.icon) { display: none; }
+  main.inspecting .folder { justify-content: center; padding: 0 !important; }
+  main.inspecting .side-foot { padding: 8px 4px; }
+  main.inspecting .side-foot .btn { justify-content: center; padding: 0; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 .canvas .tox .tox-edit-area::before { display: none; }

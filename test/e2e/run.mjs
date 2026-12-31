@@ -29,7 +29,7 @@ async function start() {
     child = spawn(process.env.SERVE ?? 'app/target/debug/examples/serve', ['dist/ui', User, L, Temp], { stdio: ['ignore', 'pipe', 'inherit'] });
     port = await new Promise((ok) => child.stdout.once('data', (d) => ok(Number(d))));
     browser = await webkit.launch();
-    w = await browser.newPage({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2, userAgent: MAC_WINDOW });
+    w = await browser.newPage({ viewport: { width: Number(process.env.WIDTH) || 1360, height: Number(process.env.HEIGHT) || 860 }, deviceScaleFactor: 2, userAgent: MAC_WINDOW });
     await w.addInitScript(() => { window.__TAURI_INTERNALS__ = { invoke: async (_c, { method, args }) => { if (method === 'ready') return null; if (method === 'close') { window.closed_ = true; return null; } const r = await (await fetch('/api', { method: 'POST', body: JSON.stringify({ method, args }) })).json(); if ('error' in r) throw new Error(`${method}: ${r.error}`); return r.ok; } }; });
     await w.goto(`http://127.0.0.1:${port}/`);
   }
@@ -78,7 +78,7 @@ const menuPick = (label) => w.click(`.pop.menu >> text=${label}`);
 
 await step('* create folder and template', async () => {
   await w.click('[aria-label="New folder"]'); await w.fill('dialog input', 'Invoices'); await w.click('dialog .primary');
-  await w.click('.folder >> text=Invoices');
+  await w.click('.folder:has-text("Invoices")');
   await w.click('.actions >> text=New template'); await w.fill('dialog input', 'Invoice sent'); await w.keyboard.press('Enter');
   await w.waitForSelector('.doc-title:has-text("Invoice sent")');
   assert.ok(existsSync(path.join(L, 'Invoices/Invoice sent.emltpl')));
@@ -172,7 +172,7 @@ await step('image sidebar: size, position, border, link, replace, download, copy
   if (real) { const n = await f.locator('img').count(); await caretEnd(); await w.keyboard.press('Control+v'); await sleep(900); assert.equal(await f.locator('img').count(), n + 1); await tool('Undo'); await img.click(); await sleep(150); }
   const other = path.join(root, 'wide.svg'); writeFileSync(other, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100"><rect width="400" height="100" fill="#13014e"/></svg>');
   const [chooser] = await Promise.all([w.waitForEvent('filechooser'), press('Replace')]); await chooser.setFiles(other); await w.waitForSelector('dialog .picture img'); await w.click('dialog .primary'); await sleep(250); assert.deepEqual([await at('width'), await at('height'), await at('alt')], ['160', '40', 'Company logo']);
-  const h = await f.locator('#mceResizeHandlese').boundingBox(); await w.mouse.move(h.x + 3, h.y + 3); await w.mouse.down(); await w.mouse.move(h.x + 83, h.y + 23, { steps: 8 }); await w.mouse.up(); await sleep(200); assert.ok(Math.abs(Number(await at('width')) - 240) < 6, await at('width')); assert.equal(await side('Image width').inputValue(), await at('width'));
+  await w.waitForSelector('.toast', { state: 'detached' }); const h = await f.locator('#mceResizeHandlese').boundingBox(); await w.mouse.move(h.x + 3, h.y + 3); await w.mouse.down(); await w.mouse.move(h.x + 83, h.y + 23, { steps: 8 }); await w.mouse.up(); await sleep(200); assert.ok(Math.abs(Number(await at('width')) - 240) < 6, await at('width')); assert.equal(await side('Image width').inputValue(), await at('width'));
   await tool('Undo'); await tool('Undo'); await saved(); assert.match(html(T), /<a href="https:\/\/example\.com\/logo"[^>]*><img/); assert.doesNotMatch(html(T), /class="frame|data-mce|blob:/);
 });
 await step('sidebar: hint, close, open again', async () => {
@@ -180,7 +180,7 @@ await step('sidebar: hint, close, open again', async () => {
   await tool('Table'); await w.click('.pop >> text=Table settings'); await side('Table width').waitFor();
 });
 await step('* placeholders: values, dates, chips', async () => {
-  await w.click('.side-foot >> text=Placeholders'); const vat = w.locator('.value-row').nth(1); assert.equal(await vat.locator('input').first().inputValue(), 'vat_number');
+  await w.click('.side-foot .btn:has-text("Placeholders")'); const vat = w.locator('.value-row').nth(1); assert.equal(await vat.locator('input').first().inputValue(), 'vat_number');
   await vat.locator('textarea').fill('IT01234567890'); await w.click('dialog >> text=Add placeholder'); await w.locator('.value-row').last().locator('input').first().fill('today'); assert.match(await w.locator('.value-row').last().innerText(), /already used/); await w.locator('.value-row').last().locator('input').first().fill('iban'); await w.locator('.value-row').last().locator('textarea').fill('IT60\nX054'); await shot('values'); await w.click('dialog .primary');
   await caretEnd(); await w.keyboard.press('Enter'); await w.keyboard.type('VAT '); await w.click('.toolbar .labelled'); await shot('placeholders'); await w.click('.pop >> text=vat_number');
   await w.keyboard.type(' due '); await w.click('.toolbar .labelled'); await w.click('.pop .line:has-text("Date") >> nth=0'); await w.fill('.pop input', '30'); await w.selectOption('.pop select >> nth=0', 'd MMMM yyyy'); await w.selectOption('.pop select >> nth=1', 'it'); await shot('date'); await w.click('.pop .primary');
@@ -197,7 +197,7 @@ await step('open in Outlook: asks, fills, leaves the template alone', async () =
 });
 await step('preview', async () => { await w.click('.actions >> text=Preview'); const p = w.frameLocator('.preview'); await p.locator('text=IT01234567890').waitFor(); await shot('preview'); await w.keyboard.press('Escape'); });
 await step('renaming a value updates templates', async () => {
-  await w.click('.side-foot >> text=Placeholders'); await w.locator('.value-row').nth(1).locator('input').first().fill('tax_id'); await w.click('dialog .primary'); await w.click('dialog.confirm .primary'); await sleep(900);
+  await w.click('.side-foot .btn:has-text("Placeholders")'); await w.locator('.value-row').nth(1).locator('input').first().fill('tax_id'); await w.click('dialog .primary'); await w.click('dialog.confirm .primary'); await sleep(900);
   assert.match(html(T), /\{\{tax_id\}\}/); assert.doesNotMatch(html(T), /vat_number/); await f.locator('.ph', { hasText: 'tax_id' }).waitFor();
 });
 const code = () => w.evaluate(() => document.querySelector('.cm-content').cmTile?.view?.state.doc.toString() ?? document.querySelector('.cm-content').cmView.view.state.doc.toString());
@@ -244,7 +244,7 @@ await step('typing around a placeholder at the end of a line', async () => {
   for (let i = 0; i < 8; i++) await w.keyboard.press('Backspace'); await saved(); assert.match(html(T), /today\+10[^}]*\}\}<\//);
   await w.evaluate(() => document.querySelectorAll('.item')[0].focus()); await p.click({ position: { x: 6, y: 6 } }); await w.keyboard.press(mod === 'Meta' ? 'Meta+ArrowRight' : 'End'); await w.keyboard.type(" keyed"); await saved(); assert.match(html(T), /today\+10[^}]*\}\}( |&nbsp;|\u00a0)keyed/);
 });
-await step('settings and dark theme', async () => { await w.click('.side-foot >> text=Settings'); await w.selectOption('dialog select >> nth=0', 'dark'); await shot('settings'); await w.keyboard.press('Escape'); await w.click('.item:has-text("Invoice sent")'); await w.waitForTimeout(300); assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('dark'); await w.click('.brand'); await w.waitForSelector('dialog.about'); await shot('about'); await w.keyboard.press('Escape'); });
+await step('settings and dark theme', async () => { await w.click('.side-foot .btn:has-text("Settings")'); await w.selectOption('dialog select >> nth=0', 'dark'); await shot('settings'); await w.keyboard.press('Escape'); await w.click('.item:has-text("Invoice sent")'); await w.waitForTimeout(300); assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('dark'); await w.click('.brand'); await w.waitForSelector('dialog.about'); await shot('about'); await w.keyboard.press('Escape'); });
 await step('* edits made just before closing are kept', async () => {
   await w.click('.item:has-text("Invoice sent")'); await sleep(300); await caretEnd(); await w.keyboard.type(' last words'); await stop(); assert.match(html(T), /last words/);
   await start(); listen(); await ready(); assert.ok(statSync(path.join(User, 'settings.json')).size > 0); await stop();

@@ -93,7 +93,7 @@ document.body.append(
     h('div', { class: 'actions right' }, previewButton, openButton)),
   h('main', {},
     h('aside', { class: 'side' }, h('div', { class: 'side-head' }, h('span', { class: 'cap' }, S.folders), iconButton('folderPlus', S.newFolder, () => void createFolder(folder ?? ''))), folderList,
-      h('div', { class: 'side-foot' }, button(S.values, () => showValues(), { icon: 'braces', kind: 'ghost' }), button(S.settings, () => showSettings(), { icon: 'settings', kind: 'ghost' }))),
+      h('div', { class: 'side-foot' }, button(S.values, () => showValues(), { icon: 'braces', kind: 'ghost', tip: S.values }), button(S.settings, () => showSettings(), { icon: 'settings', kind: 'ghost', tip: S.settings }))),
     h('section', { class: 'middle' }, h('div', { class: 'search' }, icon('search'), searchBox), list),
     empty, work));
 
@@ -102,7 +102,7 @@ const shown = (): TemplateInfo[] => tree.templates.filter((t) => (matches ? matc
 
 function draw(): void {
   const row = (path: string | null, name: string, depth: number, n: number) => {
-    const el = h('button', { type: 'button', class: 'folder', style: `padding-left:${14 + depth * 16}px`, 'data-active': String(!matches && folder === path), draggable: path ? 'true' : undefined,
+    const el = h('button', { type: 'button', class: 'folder', 'data-tip': name, 'aria-label': name, style: `padding-left:${14 + depth * 16}px`, 'data-active': String(!matches && folder === path), draggable: path ? 'true' : undefined,
       onclick: () => { folder = path; clearSearch(); draw(); }, ondblclick: () => path && void rename(path), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); void folderMenu(path ?? '', e); },
       ondragstart: (e: DragEvent) => e.dataTransfer?.setData('application/x-library', JSON.stringify([path])) }, icon(path === null ? 'inbox' : 'folder'), h('span', {}, name), h('small', {}, String(n)));
     dropZone(el, path ?? '');
