@@ -4,7 +4,7 @@ Create, edit and organise Outlook email templates (`.emltpl`), fill in dates and
 
 ![The template library and editor](docs/screenshot.png)
 
-The macOS version works with Outlook for Mac. The Windows version has not been tested yet.
+It is written in Rust with [Tauri](https://tauri.app) and uses the browser engine already in macOS and Windows, so the app takes a few megabytes. The Mac version needs macOS 13 or later on Apple silicon. The Windows version needs Windows 10 or 11.
 
 ## Features
 
@@ -13,6 +13,7 @@ The macOS version works with Outlook for Mac. The Windows version has not been t
 - Editor for fonts, colours, lists, links, tables, borders on each side of a cell, and images
 - SVG import, converted to PNG so every recipient sees the picture
 - Placeholders such as `{{vat_number}}`, `{{today}}` or `{{today+30:d MMMM yyyy:it}}`
+- HTML view: indented code beside the message, and each side follows the other
 - Import and export of single templates or whole folders
 - Light and dark themes
 
@@ -38,20 +39,22 @@ The app has no Apple developer signature. If you copy it to another Mac, macOS b
 
 ## Build
 
-Node.js 22 or later.
+You need Node.js 22 or later and [Rust](https://rustup.rs). On a Mac, also the Xcode command line tools (`xcode-select --install`).
 
 ```sh
 npm install
-node node_modules/electron/install.js   # only if npm skipped Electron's install script
 npm start            # run
 npm run check        # types
-npm test             # library, file format and placeholders
-npm run test:app     # drives the app through every feature
-npm run pack:mac     # release/*.dmg and *.zip
-npm run pack:win     # release/*.exe
+npm test             # placeholders
+npm run test:rust    # library and file format
+npm run test:app     # every feature, in Safari's engine (first: npx playwright-core install webkit)
+npm run pack:mac     # app/target/release/bundle/dmg
+npm run pack:win     # app/target/release/bundle/nsis, on Windows
 ```
 
-`src/main` holds the files, library and Outlook side, `src/renderer` the window, and `src/shared` the placeholder rules.
+GitHub builds the Windows installer and tests the real app on Windows for every change to `main`.
+
+`app` holds the Rust side: files, library, menus and Outlook. `src/renderer` is the window, and `src/shared` the placeholder rules.
 
 ## Licence
 
