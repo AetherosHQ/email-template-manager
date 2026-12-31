@@ -38,7 +38,7 @@
     "test": "node scripts/test.mjs",
     "test:rust": "npm run build && cargo test --lib --manifest-path app/Cargo.toml",
     "test:app": "npm run build && cargo build --example serve --manifest-path app/Cargo.toml && node test/e2e/run.mjs",
-    "pack:mac": "node scripts/build.mjs --release && cd app && tauri build --bundles app,dmg",
-    "pack:win": "node scripts/build.mjs --release && cd app && tauri build --bundles nsis"
+    "pack:mac": "node scripts/build.mjs --release && cd app && tauri build --bundles app,dmg && cd .. && node scripts/collect.mjs",
+    "pack:win": "node scripts/build.mjs --release && cd app && tauri build --bundles nsis && cd .. && node scripts/collect.mjs"
   }
 }

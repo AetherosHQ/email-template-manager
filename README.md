@@ -50,8 +50,8 @@ npm run check        # types
 npm test             # placeholders
 npm run test:rust    # library and file format
 npm run test:app     # every feature, in Safari's engine (first: npx playwright-core install webkit)
-npm run pack:mac     # app/target/release/bundle/dmg
-npm run pack:win     # app/target/release/bundle/nsis, on Windows
+npm run pack:mac     # release/*.app and *.dmg
+npm run pack:win     # release/*.exe, on Windows
 ```
 
 GitHub builds the Windows installer and tests the real app on Windows for every change to `main`.
