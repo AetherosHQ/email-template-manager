@@ -16,6 +16,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub trait Host: Send + Sync {
     fn pick_files(&self) -> Option<Vec<PathBuf>>;
     fn pick_folder(&self, title: &str, start: Option<&Path>) -> Option<PathBuf>;
+    fn copy_image(&self, width: usize, height: usize, rgba: Vec<u8>) -> Result<()>;
     fn save_file(&self, name: &str) -> Option<PathBuf>;
     fn trash(&self, path: &Path) -> Result<()>;
     /// False when no app takes the file.
@@ -154,6 +155,18 @@ impl Core {
                 *lib() = Library::new(&dir);
                 host.library_changed(&dir);
                 s
+            }
+            "saveImage" => {
+                let data = base64::engine::general_purpose::STANDARD.decode(text(1)?)?;
+                let Some(to) = host.save_file(&safe_name(text(0)?)) else { return Ok(json!(false)) };
+                fs::write(to, data)?;
+                json!(true)
+            }
+            "copyImage" => {
+                let data = base64::engine::general_purpose::STANDARD.decode(text(0)?)?;
+                let img = image::load_from_memory_with_format(&data, image::ImageFormat::Png)?.into_rgba8();
+                host.copy_image(img.width() as usize, img.height() as usize, img.into_raw())?;
+                Value::Null
             }
             "fonts" => {
                 let mut db = fontdb::Database::new();

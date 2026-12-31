@@ -23,6 +23,10 @@
       ed().selection.setCursorLocation(ed().getBody().firstChild, 0); ed().insertContent('typed '); await wait(1400);
       out.saved = (await call('open', p)).doc.body;
       document.querySelector('[data-view="code"]').click(); await wait(400); out.code = document.querySelector('.cm-content').innerText.slice(0, 200); document.querySelector('[data-view="design"]').click();
+      // The click that selects a picture depends on the name of the window, so it is checked here too.
+      await wait(300); const doc = ed().getDoc(); ed().focus(); ed().selection.setCursorLocation(ed().getBody().firstChild, 0);
+      const pic = doc.querySelector('img'); for (const type of ['mousedown', 'mouseup', 'click']) pic.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: doc.defaultView }));
+      await wait(300); out.picked = ed().selection.getNode().nodeName; out.sidebar = document.querySelector('.crumbs')?.textContent;
       sessionStorage.out = JSON.stringify(out);
       [...document.querySelectorAll('.notice button')][0].click(); // loads the page again with web pictures allowed
       return;

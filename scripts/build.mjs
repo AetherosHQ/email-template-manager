@@ -7,7 +7,7 @@ const min = process.argv.includes('--release');
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist/ui/brand', { recursive: true });
 const out = await build({ entryPoints: { app: 'src/renderer/app.ts' }, outdir: 'dist/ui', bundle: true, metafile: true, logLevel: 'warning', minify: min, sourcemap: min ? false : 'inline', format: 'esm', target: ['safari16', 'chrome110'], loader: { '.svg': 'text', '.woff2': 'file', '.woff': 'empty' }, external: ['brand/*'], assetNames: 'fonts/[name]' });
-cpSync('src/renderer/index.html', 'dist/ui/index.html');
+for (const f of ['index.html', 'agent.js']) cpSync(`src/renderer/${f}`, `dist/ui/${f}`);
 cpSync('src/renderer/brand', 'dist/ui/brand', { recursive: true });
 const h = 'node_modules/hugerte';
 for (const p of ['hugerte.min.js', 'models/dom/model.min.js', 'themes/silver/theme.min.js', 'icons/default/icons.min.js', 'skins/ui/oxide/skin.min.css', 'skins/ui/oxide/content.min.css', ...['table', 'lists', 'advlist', 'autolink', 'link'].map((x) => `plugins/${x}/plugin.min.js`)]) cpSync(`${h}/${p}`, `dist/ui/hugerte/${p}`, { recursive: true });

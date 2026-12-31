@@ -17,7 +17,8 @@ const PAGE = `
   .ph[data-mce-selected] { outline: 2px solid #e0068f !important; }
   table:not([border]) td:not([style*="border"]), table[border="0"] td:not([style*="border"]), td[style*="none"] { outline: 1px dashed rgba(120,90,150,.28); outline-offset: -1px; }
   td[data-mce-selected]::after, th[data-mce-selected]::after { background-color: rgba(224,6,143,.12) !important; border-color: rgba(224,6,143,.5) !important; }
-  img[data-mce-selected], hr[data-mce-selected] { outline: 2px solid #e0068f !important; }
+  hr[data-mce-selected] { outline: 2px solid #e0068f !important; } img[data-mce-selected], table[data-mce-selected] { outline: none !important; }
+  html > .frame { position: absolute; display: none; pointer-events: none; z-index: 9; box-sizing: border-box; outline: 2px solid #e0068f; } html > .frame.part { outline: 1px dashed #e0068f; background: rgba(224,6,143,.09); }
   .mce-content-body div.mce-resizehandle { background: #e0068f !important; border-color: #fff !important; }`;
 
 /** The format and language stay in the tooltip, so labels keep short. */
@@ -93,8 +94,8 @@ export async function startEditor(target: HTMLElement, hooks: EditorHooks): Prom
       });
       // Outlook closes up empty lines and cells unless they hold a space.
       editor.on('PreProcess', (e: { node: Element }) => { for (const b of e.node.querySelectorAll(LINES)) if (b.children.length === 1 && b.firstElementChild!.nodeName === 'BR' && !b.textContent!.replace(/[\u200b\ufeff\s]/g, '')) b.innerHTML = '&nbsp;';
-        // Outlook for Windows reads the width attribute, so it follows the style.
-        for (const c of e.node.querySelectorAll<HTMLElement>('td[width],th[width],table[width]')) { const w = parseFloat(c.style.width); if (/px$/.test(c.style.width) && w) c.setAttribute('width', String(Math.round(w))); }
+        // Outlook for Windows reads the size attributes, so they follow the style.
+        for (const c of e.node.querySelectorAll<HTMLElement>('td,th,table,img')) for (const k of ['width', 'height'] as const) { const v = parseFloat(c.style[k]); if (c.hasAttribute(k) && /px$/.test(c.style[k]) && v) c.setAttribute(k, String(Math.round(v))); }
       });
       editor.on('PastePostProcess', (e: { node: Node }) => { chipify(e.node); });
       editor.on('input', () => typedChip());
@@ -220,15 +221,23 @@ export function insertPlaceholder(text: string, replace?: HTMLElement): void {
   ed.insertContent(`${chip(text, document).outerHTML}\u200b`);
 }
 
-export function currentTable(): { table: HTMLTableElement; cells: Set<HTMLTableCellElement> } | null {
-  if (!ed) return null;
+export interface Picked { image: HTMLImageElement | null; table: HTMLTableElement | null; tables: HTMLTableElement[]; cells: Set<HTMLTableCellElement> }
+/** The selected image, and the tables around the selection from the outside in. */
+export function picked(): Picked {
+  const none: Picked = { image: null, table: null, tables: [], cells: new Set() };
+  if (!ed?.initialized) return none;
   const node: Element = ed.selection.getNode();
-  const table = node.closest?.('table') as HTMLTableElement | null;
-  if (!table || !ed.getBody().contains(table)) return null;
+  const body: HTMLElement = ed.getBody();
+  if (!body.contains(node) || node === body) return none;
+  const tables: HTMLTableElement[] = [];
+  for (let e: Element | null = node; e && e !== body; e = e.parentElement) if (e.nodeName === 'TABLE') tables.unshift(e as HTMLTableElement);
+  const table = tables.at(-1) ?? null;
+  if (!table) return { ...none, image: selectedImage() };
   const marked = [...table.querySelectorAll<HTMLTableCellElement>('td[data-mce-selected],th[data-mce-selected]')].filter((c) => c.closest('table') === table);
   const one = node.closest('td,th') as HTMLTableCellElement | null;
-  return { table, cells: new Set(marked.length ? marked : one ? [one] : [...table.rows].flatMap((r) => [...r.cells])) };
+  return { image: selectedImage(), table, tables, cells: new Set(marked.length ? marked : one && one.closest('table') === table ? [one] : [...table.rows].flatMap((r) => [...r.cells])) };
 }
+export function selectElement(el: HTMLElement): void { ed.focus(); ed.getBody().querySelectorAll('td[data-mce-selected],th[data-mce-selected]').forEach((c: Element) => c.removeAttribute('data-mce-selected')); ed.selection.select(el); ed.nodeChanged(); }
 
 export function insertTable(rows: number, cols: number): void {
   const w = Math.floor(600 / cols);

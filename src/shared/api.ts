@@ -26,6 +26,10 @@ export interface Api {
   chooseLibrary(): Promise<Settings | null>;
   using(name: string): Promise<string[]>;
   renameValue(from: string, to: string): Promise<number>;
+  /** False when the person closes the dialog. */
+  saveImage(name: string, data: string): Promise<boolean>;
+  copyImage(png: string): Promise<void>;
+  link(url: string): Promise<void>;
   fonts(): Promise<string[]>;
   allowRemote(allow: boolean): Promise<void>;
   about(): Promise<{ version: string; licences: { name: string; version: string; licence: string }[] }>;

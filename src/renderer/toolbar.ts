@@ -1,8 +1,7 @@
 import type { Settings } from '../shared/types';
-import { button, closePopover, field, h, icon, iconButton, popover, select, sheet, toast, type IconName } from './dom';
+import { button, closePopover, field, h, icon, iconButton, popover, sheet, toast, type IconName } from './dom';
 import { api } from './bridge';
-import { change, currentTable, ed, insertPicture, insertTable, selectedImage } from './editor';
-import { setBorders, type Choice } from './borders';
+import { change, ed, insertPicture, insertTable, picked, selectedImage } from './editor';
 import { isSvg, toPicture, type Picture } from './images';
 import { S } from './strings';
 
@@ -15,17 +14,18 @@ const PALETTE = ['#000000', '#444444', '#777777', '#bbbbbb', '#eeeeee', '#ffffff
 
 let settings: () => Settings;
 let saveColours: (c: string[]) => void;
+let inspect: () => void;
 let installed: string[] | null = null;
 const states: (() => void)[] = [];
 
-const hex = (css: string): string => {
+export const hex = (css: string): string => {
   const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(css);
   if (!m) return /^#[0-9a-f]{6}$/i.test(css) ? css : '#000000';
   return '#' + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('');
 };
 
 /** Swatches, saved colours and a free choice. `pick` gets '' for no colour. */
-function colourPanel(pick: (c: string) => void, start = '#e0068f'): HTMLElement {
+export function colourPanel(pick: (c: string) => void, start = '#e0068f'): HTMLElement {
   const swatch = (c: string) => h('button', { type: 'button', class: 'swatch', style: `background:${c}`, title: c, 'aria-label': c, onclick: () => pick(c), oncontextmenu: (e: Event) => { e.preventDefault(); if (settings().colours.includes(c)) { saveColours(settings().colours.filter((x) => x !== c)); mine(); } } });
   const own = h('div', { class: 'swatches' });
   const mine = () => own.replaceChildren(...settings().colours.map(swatch));
@@ -43,7 +43,7 @@ function colourPanel(pick: (c: string) => void, start = '#e0068f'): HTMLElement 
     h('div', { class: 'row' }, button(S.noColour, () => pick(''), { kind: 'ghost' }), button(S.saveColour, () => { if (valid() && !settings().colours.includes(code.value.toLowerCase())) { saveColours([...settings().colours, code.value.toLowerCase()]); mine(); } }, { kind: 'ghost' })));
 }
 
-const exec = (cmd: string, value?: unknown) => { ed.focus(); ed.execCommand(cmd, false, value); };
+export const exec = (cmd: string, value?: unknown) => { ed.focus(); ed.execCommand(cmd, false, value); };
 
 function command(name: IconName, tip: string, cmd: string, state?: string): HTMLButtonElement {
   const b = iconButton(name, tip, () => exec(cmd));
@@ -67,41 +67,7 @@ function tablePanel(): HTMLElement[] {
   for (let r = 1; r <= 8; r++) for (let c = 1; c <= 8; c++) {
     g.append(h('button', { type: 'button', 'aria-label': `${r} × ${c}`, onmouseenter: () => { label.textContent = `${r} × ${c}`; [...g.children].forEach((x, i) => x.classList.toggle('on', Math.floor(i / 8) < r && i % 8 < c)); }, onclick: () => { closePopover(); insertTable(r, c); } }));
   }
-  const t = currentTable();
-  if (!t) return [label, g];
-  const op = (text: string, cmd: string, disabled = false) => { const b = button(text, () => { closePopover(); exec(cmd); ed.dispatch('change'); }, { kind: 'ghost' }); b.disabled = disabled; return b; };
-  const cells = [...t.cells];
-  const first = cells[0]!;
-  const each = (prop: string, value: string, attr?: string) => change(() => cells.forEach((c) => { ed.dom.setStyle(c, prop, value); if (attr) ed.dom.setAttrib(c, attr, value.replace('px', '')); }));
-  const num = (value: number, label2: string, fn: (n: number) => void) => { const i = h('input', { class: 'input', type: 'number', min: 0, max: 2000, value: String(Math.round(value)), 'aria-label': label2, onchange: () => fn(Math.max(0, Number(i.value) || 0)) }); return i; };
-  const cs = getComputedStyle(first);
-  return [label, g, h('div', { class: 'ops' },
-    op(S.rowAbove, 'mceTableInsertRowBefore'), op(S.rowBelow, 'mceTableInsertRowAfter'), op(S.colLeft, 'mceTableInsertColBefore'), op(S.colRight, 'mceTableInsertColAfter'),
-    op(S.delRow, 'mceTableDeleteRow'), op(S.delCol, 'mceTableDeleteCol'), op(S.merge, 'mceTableMergeCells', cells.length < 2), op(S.split, 'mceTableSplitCells', !cells.some((c) => c.colSpan > 1 || c.rowSpan > 1)), op(S.delTable, 'mceTableDelete')),
-  h('div', { class: 'cap' }, S.cell),
-  h('div', { class: 'pair' },
-    field(S.padding, num(parseFloat(cs.paddingTop), S.padding, (n) => each('padding', `${n}px`))),
-    field(S.width, num(first.offsetWidth, S.width, (n) => each('width', n ? `${n}px` : '', 'width'))),
-    field(S.valign, select([['top', S.top], ['middle', S.middle], ['bottom', S.bottom]], cs.verticalAlign, (v) => each('vertical-align', v), S.valign)),
-    field(S.cellBg, button(S.colour, (e) => { const at = (e.currentTarget as HTMLElement).getBoundingClientRect(); popover(at, [colourPanel((c) => { closePopover(); change(() => cells.forEach((x) => { ed.dom.setStyle(x, 'background-color', c); ed.dom.setAttrib(x, 'bgcolor', c || null); })); }, hex(cs.backgroundColor))]); })))];
-}
-
-const line = { width: 1, style: 'solid', colour: '#000000', whole: false };
-function borderPanel(): HTMLElement[] {
-  const t = currentTable();
-  if (!t) return [h('p', { class: 'note' }, S.noTable)];
-  const run = (choice: Choice) => {
-    const cells = line.whole ? new Set([...t.table.rows].flatMap((r) => [...r.cells])) : t.cells;
-    change(() => setBorders(t.table, cells, choice, `${line.width}px ${line.style} ${line.colour}`, (el, p, v) => ed.dom.setStyle(el, p, v)));
-  };
-  const seg = h('div', { class: 'seg' });
-  const drawSeg = () => seg.replaceChildren(...([[false, S.cell], [true, S.wholeTable]] as const).map(([v, text]) => h('button', { type: 'button', 'data-active': String(line.whole === v), onclick: () => { line.whole = v; drawSeg(); } }, text)));
-  drawSeg();
-  const width = h('input', { class: 'input', type: 'number', min: 1, max: 20, value: String(line.width), onchange: () => { line.width = Math.min(20, Math.max(1, Number(width.value) || 1)); } });
-  const colour = h('input', { class: 'input', type: 'color', value: line.colour, oninput: () => { line.colour = colour.value; } });
-  const side = (c: Choice, text: string) => h('button', { type: 'button', class: 'side', onclick: () => { width.dispatchEvent(new Event('change')); run(c); } }, h('i', { class: `edge ${c}` }), text);
-  return [seg, h('div', { class: 'pair' }, field(S.width, width), field(S.style, select([['solid', S.solid], ['dashed', S.dashed], ['dotted', S.dotted], ['double', S.double]], line.style, (v) => { line.style = v; if (v === 'double' && line.width < 3) { line.width = 3; width.value = '3'; } }, S.style)), field(S.colour, colour)),
-    h('div', { class: 'sides' }, side('all', S.all), side('outer', S.outer), side('inner', S.inner), side('top', S.top), side('right', S.right), side('bottom', S.bottom), side('left', S.left), side('none', S.none))];
+  return picked().table ? [label, g, button(S.tableSettings, () => { closePopover(); inspect(); }, { icon: 'settings' })] : [label, g];
 }
 
 /** Show an SVG after conversion, before it goes into the message. */
@@ -119,7 +85,7 @@ export function confirmSvg(p: Picture): Promise<Picture | null> {
   });
 }
 
-function pickImage(use: (p: Picture) => void): void {
+export function pickImage(use: (p: Picture) => void): void {
   const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/svg+xml,image/webp,.svg' });
   input.addEventListener('change', async () => {
     const f = input.files?.[0];
@@ -129,20 +95,6 @@ function pickImage(use: (p: Picture) => void): void {
   input.click();
 }
 export const insertImage = () => pickImage(insertPicture);
-
-function imagePanel(): HTMLElement[] {
-  const img = selectedImage();
-  const add = button(S.insertImage, () => { closePopover(); insertImage(); }, { icon: 'plus' });
-  if (!img) return [add];
-  const set = (fn: () => void) => change(() => { fn(); });
-  const ratio = (img.naturalHeight || img.offsetHeight) / (img.naturalWidth || img.offsetWidth || 1);
-  const size = (w: number) => { ed.dom.setAttribs(img, { width: String(w), height: String(Math.round(w * ratio)) }); ed.dom.setStyles(img, { width: '', height: '' }); };
-  const width = h('input', { class: 'input', type: 'number', min: 8, max: 2000, value: String(img.offsetWidth), onchange: () => set(() => size(Math.max(8, Number(width.value) || 8))) });
-  const alt = h('input', { class: 'input', value: img.alt, onchange: () => set(() => ed.dom.setAttrib(img, 'alt', alt.value)) });
-  return [field(S.width, width), field(S.alt, alt),
-    field(S.imageAlign, select([['', S.inline], ['left', S.left], ['right', S.right]], img.style.float || img.align, (v) => set(() => { ed.dom.setStyle(img, 'float', v); ed.dom.setAttrib(img, 'align', v || null); ed.dom.setStyle(img, 'margin', v === 'left' ? '0 12px 6px 0' : v === 'right' ? '0 0 6px 12px' : ''); }), S.imageAlign)),
-    h('div', { class: 'row' }, button(S.replace, () => { closePopover(); pickImage((p) => set(() => { const w = img.offsetWidth; ed.dom.setAttribs(img, { src: p.src, 'data-mce-src': p.src, width: String(w), height: String(Math.round((w * p.height) / p.width)) }); ed.dom.setStyles(img, { width: '', height: '' }); })); }), button(S.imageLink, () => { closePopover(); linkDialog(); })), add];
-}
 
 export function linkDialog(): void {
   const a = ed.dom.getParent(ed.selection.getNode(), 'a[href]') as HTMLAnchorElement | null;
@@ -179,7 +131,8 @@ async function fonts(): Promise<string[]> {
   return installed;
 }
 
-export function buildToolbar(get: () => Settings, save: (c: string[]) => void, placeholder: (anchor: HTMLElement) => void): HTMLElement {
+export function buildToolbar(get: () => Settings, save: (c: string[]) => void, placeholder: (anchor: HTMLElement) => void, openInspector: () => void): HTMLElement {
+  inspect = openInspector;
   settings = get;
   saveColours = save;
   const fontName = h('span', {}, 'Arial');
@@ -210,7 +163,7 @@ export function buildToolbar(get: () => Settings, save: (c: string[]) => void, p
     command('left', S.alignLeft, 'JustifyLeft', 'JustifyLeft'), command('centre', S.alignCentre, 'JustifyCenter', 'JustifyCenter'), command('right', S.alignRight, 'JustifyRight', 'JustifyRight'), command('justify', S.justify, 'JustifyFull', 'JustifyFull'),
     menuButton('spacing', S.spacing, () => ['1', '1.15', '1.3', '1.5', '2'].map((v) => h('button', { type: 'button', class: 'line', onclick: () => { closePopover(); exec('LineHeight', v); } }, v)), 'list narrow'),
     command('bullets', S.bullets, 'InsertUnorderedList', 'InsertUnorderedList'), command('numbers', S.numbers, 'InsertOrderedList', 'InsertOrderedList'), command('outdent', S.outdent, 'Outdent'), command('indent', S.indent, 'Indent'), sep(),
-    iconButton('link', S.link, linkDialog), menuButton('image', S.image, imagePanel, 'form'), menuButton('table', S.table, tablePanel, 'form'), menuButton('borders', S.borders, borderPanel, 'form'), ph, sep(),
+    iconButton('link', S.link, linkDialog), iconButton('image', S.insertImage, () => insertImage()), menuButton('table', S.table, tablePanel, 'form'), iconButton('borders', S.inspector, () => inspect()), ph, sep(),
     command('clear', S.clear, 'RemoveFormat'));
   return bar;
 }

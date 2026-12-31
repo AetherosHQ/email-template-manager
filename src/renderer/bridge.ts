@@ -49,6 +49,9 @@ export const api: Api = {
     if (hits.length) window.dispatchEvent(new CustomEvent('native', { detail: ['changed', ''] }));
     return hits.length;
   },
+  saveImage: (name, data) => native('saveImage', name, data),
+  copyImage: (png) => native('copyImage', png),
+  link: (url) => native('link', url),
   fonts: () => native('fonts'),
   allowRemote: (allow) => native('allowRemote', allow),
   about: async () => ({ version: await native<string>('version'), licences: await fetch('licences.json').then((r) => r.json()) }),

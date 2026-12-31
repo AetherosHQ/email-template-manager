@@ -15,6 +15,8 @@ const real = process.env.APP;
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
+// What the real Mac window calls itself. Playwright's own name differs, and the editor component reads it.
+const MAC_WINDOW = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
 let child, browser, w, port;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function start() {
@@ -27,7 +29,7 @@ async function start() {
     child = spawn(process.env.SERVE ?? 'app/target/debug/examples/serve', ['dist/ui', User, L, Temp], { stdio: ['ignore', 'pipe', 'inherit'] });
     port = await new Promise((ok) => child.stdout.once('data', (d) => ok(Number(d))));
     browser = await webkit.launch();
-    w = await browser.newPage({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2 });
+    w = await browser.newPage({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2, userAgent: MAC_WINDOW });
     await w.addInitScript(() => { window.__TAURI_INTERNALS__ = { invoke: async (_c, { method, args }) => { if (method === 'ready') return null; if (method === 'close') { window.closed_ = true; return null; } const r = await (await fetch('/api', { method: 'POST', body: JSON.stringify({ method, args }) })).json(); if ('error' in r) throw new Error(`${method}: ${r.error}`); return r.ok; } }; });
     await w.goto(`http://127.0.0.1:${port}/`);
   }
@@ -69,6 +71,9 @@ const caretEnd = async () => { await w.evaluate(() => { const e = window.hugerte
 const selectText = (t) => w.evaluate((t) => { const e = window.hugerte.activeEditor; const wk = e.getDoc().createTreeWalker(e.getBody(), 4); while (wk.nextNode()) { const i = wk.currentNode.data.indexOf(t); if (i >= 0) { const r = e.getDoc().createRange(); r.setStart(wk.currentNode, i); r.setEnd(wk.currentNode, i + t.length); e.focus(); e.selection.setRng(r); return; } } throw new Error('no text ' + t); }, t);
 const tool = (label) => w.locator(`.toolbar [aria-label="${label}"]`).click();
 const stub = async (o) => (real ? writeFileSync(Stub, JSON.stringify(o)) : void await fetch(`http://127.0.0.1:${port}/stub`, { method: 'POST', body: JSON.stringify(o) }));
+const side = (label) => w.locator(`.inspector [aria-label="${label}"]`);
+const put = async (label, v) => { await side(label).fill(String(v)); await side(label).press('Enter'); await sleep(120); };
+const press = async (text) => { await w.locator('.inspector button', { hasText: new RegExp(`^\\s*${text}\\s*$`) }).first().click(); await sleep(120); };
 const menuPick = (label) => w.click(`.pop.menu >> text=${label}`);
 
 await step('* create folder and template', async () => {
@@ -105,23 +110,41 @@ await step('lists, indents, links, clear formatting', async () => {
 await step('tables: insert, rows, columns, merge, split, cell settings', async () => {
   await caretEnd(); await w.keyboard.press('Enter'); await w.keyboard.press('Enter'); await tool('Table'); await w.click('[aria-label="3 × 3"]');
   assert.equal(await f.locator('table tr').count(), 3);
-  await f.locator('td').first().click({ position: { x: 14, y: 12 } }); await w.keyboard.type('VAT'); await tool('Table'); await shot('table'); await w.click('.pop >> text=Row below'); await tool('Table'); await w.click('.pop >> text=Column right');
+  await f.locator('td').first().click({ position: { x: 14, y: 12 } }); await w.keyboard.type('VAT'); await w.waitForSelector('.inspector:not([hidden])'); await shot('table');
+  assert.equal(await f.locator('.mce-resizehandle').count(), 4); await press('Row below'); await press('Column right');
   assert.equal(await f.locator('td').count(), 16); assert.match(await f.locator('tr:nth-child(2) td').first().getAttribute('style'), /border/);
   const a = await f.locator('td').first().boundingBox(), b = await f.locator('td').nth(1).boundingBox();
-  await w.mouse.move(a.x + 20, a.y + 8); await w.mouse.down(); await w.mouse.move(b.x + 20, b.y + 8, { steps: 6 }); await w.mouse.up();
-  assert.equal(await f.locator('td[data-mce-selected]').count(), 2); await tool('Table'); await w.click('.pop >> text=Merge cells'); assert.equal(await f.locator('td[colspan="2"]').count(), 1);
-  await f.locator('td').first().click({ position: { x: 14, y: 12 } }); await tool('Table'); await w.locator('.pop input').first().fill('12'); await w.locator('.pop input').first().press('Tab');
-  await w.keyboard.press('Escape'); await tool('Table'); await w.click('.pop >> text=Split cell'); assert.equal(await f.locator('td[colspan="2"]').count(), 0);
-  await tool('Table'); await w.locator('.pop .pair button').click(); await w.click('.pop [title="#ffe9b3"]');
+  await w.mouse.move(a.x + 20, a.y + 8); await w.mouse.down(); await w.mouse.move(b.x + 20, b.y + 8, { steps: 6 }); await w.mouse.up(); await sleep(120);
+  assert.equal(await f.locator('td[data-mce-selected]').count(), 2); await press('Merge cells'); assert.equal(await f.locator('td[colspan="2"]').count(), 1);
+  await press('Split cell'); assert.equal(await f.locator('td[colspan="2"]').count(), 0);
+  await f.locator('td').first().click({ position: { x: 14, y: 12 } }); await sleep(120); await put('Padding: Top', 12); await side('Cell background').click(); await w.click('.pop [title="#ffe9b3"]');
   await saved(); assert.match(html(T), /padding: 12px/); assert.match(html(T), /<td[^>]*>(&nbsp;|\u00a0)<\/td>/); assert.match(html(T), /bgcolor="#ffe9b3"/);
 });
+await step('table sidebar: size, position, spacing, rows and columns of cells, outer tables', async () => {
+  const t = f.locator('table').first(), css = (el, p) => el.evaluate((e, p) => e.style.getPropertyValue(p), p);
+  await put('Table width', 500); assert.equal(await css(t, 'width'), '500px'); assert.equal(await t.getAttribute('width'), '500'); assert.ok(Math.abs(await t.evaluate((e) => e.offsetWidth) - 500) < 3);
+  await w.selectOption('.inspector [aria-label="Unit"]', '%'); await sleep(120); assert.equal(await css(t, 'width'), '100%'); assert.match(await f.locator('td').first().getAttribute('width'), /%/);
+  await w.selectOption('.inspector [aria-label="Unit"]', 'px'); await sleep(120); await put('Table width', 560);
+  await side('Table position').locator('[aria-label="Centre"]').click(); await sleep(120); assert.equal(await t.getAttribute('align'), 'center'); await side('Table position').locator('[aria-label="Left"]').click(); await sleep(120); assert.equal(await t.getAttribute('align'), null);
+  await put('Cell spacing', 6); assert.equal(await t.getAttribute('cellspacing'), '6'); assert.equal(await css(t, 'border-collapse'), 'separate'); await put('Cell spacing', 0); assert.equal(await css(t, 'border-collapse'), 'collapse');
+  await press('Row'); await side('Text position').locator('[aria-label="Centre"]').click(); await sleep(120); assert.equal(await f.locator('tr').first().locator('td[align="center"]').count(), 4); assert.equal(await f.locator('td[align="center"]').count(), 4);
+  await press('Column'); await put('Cell height', 40); assert.equal(await f.locator('td[height="40"]').count(), 4); await shot('table-column'); await press('Cell');
+  await put('Padding: Top', 12); await side('Padding').count(); await saved(); assert.doesNotMatch(html(T), /class="frame|data-mce/);
+  // A table inside a cell: the path at the top of the sidebar leads to the outer one.
+  await w.evaluate(() => { const e = hugerte.activeEditor; e.undoManager.transact(() => { e.dom.setHTML(e.getBody().querySelectorAll('td')[15], '<table width="60"><tbody><tr><td>inner</td></tr></tbody></table>'); }); });
+  await f.locator('td', { hasText: /^inner$/ }).last().click(); await sleep(120); assert.equal(await w.locator('.crumbs button').count(), 2); await w.click('.crumbs button >> nth=0'); await sleep(120);
+  assert.equal(await side('Table width').inputValue(), '560'); assert.equal(await w.locator('.crumbs button').count(), 1);
+  await tool('Undo'); await f.locator('td').first().click({ position: { x: 14, y: 12 } });
+  await w.locator('.inspector button:has-text("Duplicate")').click(); await sleep(120); assert.equal(await f.locator('table').count(), 2); await press('Delete table'); assert.equal(await f.locator('table').count(), 1);
+  await f.locator('td').first().click({ position: { x: 14, y: 12 } }); await sleep(120);
+});
 await step('borders per side and for the whole table', async () => {
-  await f.locator('td').first().click({ position: { x: 14, y: 12 } }); await tool('Borders'); await shot('borders'); await w.locator('.pop input[type=number]').fill('3'); await w.selectOption('.pop select', 'dashed'); await w.click('.pop .side:has-text("Bottom")');
+  await put('Line width', 3); await w.selectOption('.inspector [aria-label="Style"]', 'dashed'); await press('Bottom'); await shot('borders');
   const edge = (n, side) => f.locator('td').nth(n).evaluate((c, side) => `${c.style.getPropertyValue(`border-${side}-width`)} ${c.style.getPropertyValue(`border-${side}-style`)}`, side);
   assert.equal(await edge(0, 'bottom'), '3px dashed'); assert.equal(await edge(4, 'top'), '3px dashed'); assert.equal(await edge(0, 'right'), '1px solid');
-  await w.click('.pop >> text=Whole table'); await w.click('.pop .side:has-text("None")'); assert.match(await edge(5, 'top'), /none/); assert.match(await edge(0, 'bottom'), /none/);
-  await w.selectOption('.pop select', 'double'); await w.click('.pop .side:has-text("Outside")'); assert.equal(await edge(0, 'top'), '3px double'); assert.match(await edge(0, 'right'), /none/); assert.equal(await edge(15, 'bottom'), '3px double');
-  await w.keyboard.press('Escape');
+  const at = (text) => w.locator('.inspector .side', { hasText: text }).click().then(() => sleep(120));
+  await side('Apply to').locator('text=All').click(); await at('None'); assert.match(await edge(5, 'top'), /none/); assert.match(await edge(0, 'bottom'), /none/);
+  await w.selectOption('.inspector [aria-label="Style"]', 'double'); await at('Outside'); assert.equal(await edge(0, 'top'), '3px double'); assert.match(await edge(0, 'right'), /none/); assert.equal(await edge(15, 'bottom'), '3px double');
 });
 await step('undo and redo', async () => {
   const before = await body().innerHTML(); await caretEnd(); await w.keyboard.type(' zzz'); await tool('Undo'); assert.doesNotMatch(await body().innerText(), /zzz/); await tool('Redo'); assert.match(await body().innerText(), /zzz/); await tool('Undo'); void before;
@@ -129,12 +152,32 @@ await step('undo and redo', async () => {
 await step('images: SVG conversion, size, description, embedding', async () => {
   const svg = path.join(root, 'logo.svg');
   writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><defs><linearGradient id="g"><stop stop-color="#940074"/><stop offset="1" stop-color="#13014e"/></linearGradient></defs><rect x="10" width="180" height="100" fill="url(#g)"/></svg>');
-  await caretEnd(); await tool('Image');
-  const [chooser] = await Promise.all([w.waitForEvent('filechooser'), w.click('.pop >> text=Insert image')]); await chooser.setFiles(svg);
+  await caretEnd();
+  const [chooser] = await Promise.all([w.waitForEvent('filechooser'), tool('Insert image')]); await chooser.setFiles(svg);
   await w.waitForSelector('dialog .picture img'); await shot('svg'); await w.fill('dialog input[type=number]', '160'); await w.click('dialog .primary');
   const img = f.locator('img').first(); await img.waitFor(); assert.equal(await img.evaluate((i) => i.decode().then(() => `${i.naturalWidth}x${i.naturalHeight}`)), '1200x600'); assert.equal(await img.getAttribute('height'), '80');
-  await img.click(); await tool('Image'); await w.locator('.pop input').nth(1).fill('Company logo'); await w.locator('.pop input').nth(1).press('Tab'); await w.keyboard.press('Escape');
+  await img.click(); await sleep(150); assert.equal(await f.locator('.mce-resizehandle').count(), 4); await put('Description', 'Company logo'); await shot('image');
   await saved(); assert.match(html(T), /<img[^>]*src="cid:[^"]+"/); assert.match(html(T), /alt="Company logo"/); assert.match(raw(T), /Content-Type: image\/png/); assert.doesNotMatch(raw(T), /image\/svg|<svg/); assert.doesNotMatch(html(T), /blob:|data:/);
+});
+await step('image sidebar: size, position, border, link, replace, download, copy, handles', async () => {
+  const img = f.locator('img').first(), at = (n) => img.getAttribute(n), css = (p) => img.evaluate((e, p) => e.style.getPropertyValue(p), p);
+  await put('Image width', 200); assert.deepEqual([await at('width'), await at('height')], ['200', '100']); await put('Image height', 80); assert.equal(await at('width'), '160');
+  await press('Keep proportions'); await put('Image height', 120); assert.equal(await at('width'), '160'); await put('Image height', 80); await press('Keep proportions');
+  await side('Line width').fill('2'); await side('Line width').press('Enter'); await sleep(120); assert.match(await at('style'), /border: 2px solid/); await put('Rounded corners', 8); assert.equal(await css('border-radius'), '8px'); await put('Line width', 0); await put('Rounded corners', 0); assert.doesNotMatch(await at('style') ?? '', /2px|8px/);
+  await w.selectOption('.inspector [aria-label="Text wrap"]', 'left'); await sleep(120); assert.equal(await at('align'), 'left'); assert.equal(await css('margin-right'), '12px'); await w.selectOption('.inspector [aria-label="Text wrap"]', 'none'); await sleep(120); assert.equal(await at('align'), null);
+  await side('Image position').locator('[aria-label="Centre"]').click(); await sleep(120); assert.equal(await img.evaluate((e) => getComputedStyle(e.parentElement).textAlign.replace('-webkit-', '')), 'center'); await side('Image position').locator('[aria-label="Left"]').click(); await sleep(120);
+  await w.click('.inspector .link'); await w.fill('dialog input', 'example.com/logo'); await w.keyboard.press('Enter'); await sleep(200); assert.equal(await f.locator('a[href="https://example.com/logo"] img').count(), 1);
+  await img.click(); await sleep(150); await stub({ folder: root }); await press('Download'); await w.waitForSelector('.toast:has-text("Image saved")'); assert.equal(readFileSync(path.join(root, 'Company logo.png')).subarray(1, 4).toString(), 'PNG');
+  await press('Copy'); await w.waitForSelector('.toast:has-text("Image copied")');
+  if (real) { const n = await f.locator('img').count(); await caretEnd(); await w.keyboard.press('Control+v'); await sleep(900); assert.equal(await f.locator('img').count(), n + 1); await tool('Undo'); await img.click(); await sleep(150); }
+  const other = path.join(root, 'wide.svg'); writeFileSync(other, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100"><rect width="400" height="100" fill="#13014e"/></svg>');
+  const [chooser] = await Promise.all([w.waitForEvent('filechooser'), press('Replace')]); await chooser.setFiles(other); await w.waitForSelector('dialog .picture img'); await w.click('dialog .primary'); await sleep(250); assert.deepEqual([await at('width'), await at('height'), await at('alt')], ['160', '40', 'Company logo']);
+  const h = await f.locator('#mceResizeHandlese').boundingBox(); await w.mouse.move(h.x + 3, h.y + 3); await w.mouse.down(); await w.mouse.move(h.x + 83, h.y + 23, { steps: 8 }); await w.mouse.up(); await sleep(200); assert.ok(Math.abs(Number(await at('width')) - 240) < 6, await at('width')); assert.equal(await side('Image width').inputValue(), await at('width'));
+  await tool('Undo'); await tool('Undo'); await saved(); assert.match(html(T), /<a href="https:\/\/example\.com\/logo"[^>]*><img/); assert.doesNotMatch(html(T), /class="frame|data-mce|blob:/);
+});
+await step('sidebar: hint, close, open again', async () => {
+  await selectText('Dear'); await sleep(120); await w.waitForSelector('.inspector .note'); await w.click('.inspector [aria-label="Close"]'); await f.locator('td').first().click({ position: { x: 14, y: 12 } }); await sleep(150); assert.equal(await w.locator('.inspector').isVisible(), false);
+  await tool('Table'); await w.click('.pop >> text=Table settings'); await side('Table width').waitFor();
 });
 await step('* placeholders: values, dates, chips', async () => {
   await w.click('.side-foot >> text=Placeholders'); const vat = w.locator('.value-row').nth(1); assert.equal(await vat.locator('input').first().inputValue(), 'vat_number');
@@ -196,7 +239,7 @@ await step('save, duplicate and delete on the open template', async () => {
 await step('changes in Finder appear', async () => { writeFileSync(path.join(L, 'Outside.emltpl'), 'Subject: Outside\r\nContent-Type: text/html\r\n\r\n<p>hi</p>'); if (!real) await native('changed'); await w.click('.folder >> nth=0'); await w.waitForSelector('.item:has-text("Outside")', { timeout: 4000 }); });
 await step('typing around a placeholder at the end of a line', async () => {
   await w.click('.item:has-text("Invoice sent")'); await w.waitForSelector('.doc-title:has-text("Invoice sent")'); await sleep(300); const p = f.locator('p', { hasText: 'due' }).or(f.locator('li', { hasText: 'due' })).last();
-  const c = await p.locator('.ph').last().boundingBox();
+  await p.scrollIntoViewIfNeeded(); await sleep(150); const c = await p.locator('.ph').last().boundingBox();
   await w.mouse.click(c.x + c.width + 60, c.y + c.height / 2); await w.keyboard.type(' clicked'); await saved(); assert.match(html(T), /today\+10[^}]*\}\}( |&nbsp;|\u00a0)clicked/);
   for (let i = 0; i < 8; i++) await w.keyboard.press('Backspace'); await saved(); assert.match(html(T), /today\+10[^}]*\}\}<\//);
   await w.evaluate(() => document.querySelectorAll('.item')[0].focus()); await p.click({ position: { x: 6, y: 6 } }); await w.keyboard.press(mod === 'Meta' ? 'Meta+ArrowRight' : 'End'); await w.keyboard.type(" keyed"); await saved(); assert.match(html(T), /today\+10[^}]*\}\}( |&nbsp;|\u00a0)keyed/);

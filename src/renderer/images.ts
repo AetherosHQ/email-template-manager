@@ -48,6 +48,10 @@ export async function svgToPng(file: Blob): Promise<Picture> {
   return { src: draw(img, width * scale, height * scale), width: Math.round(width), height: Math.round(height) };
 }
 
+/** The image as it is stored. */
+export const bytesOf = (src: string): Promise<Blob> => fetch(src).then((r) => r.blob());
+export async function asPng(src: string): Promise<string> { const i = await load(src); return draw(i, i.naturalWidth, i.naturalHeight); }
+
 export async function toPicture(file: File): Promise<Picture> {
   if (isSvg(file)) return svgToPng(file);
   let src = await read(file);

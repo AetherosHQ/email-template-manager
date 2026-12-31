@@ -5,6 +5,7 @@ import { api, mac, onNative } from './bridge';
 import { applyCode, codeFocused, codeOpen, codePane, codeSearch, codeUndo, refreshCode, toggleCode } from './code';
 import { button, confirm, contextMenu, dropped, fail, h, icon, iconButton, prompt, sheet, toast } from './dom';
 import { change, changedBody, currentBody, ed, hasRemoteImages, insertPlaceholder, markSaved, setDoc, startEditor } from './editor';
+import { drawFrames, inspector, openInspector, refreshInspector } from './inspector';
 import { buildToolbar, confirmSvg, insertImage, linkDialog, openMenu, refreshToolbar } from './toolbar';
 import { askValues, placeholderMenu, previewSheet, settingsSheet, valuesSheet } from './values';
 import { shrink } from './images';
@@ -74,12 +75,12 @@ function setView(code: boolean): void {
   toggleCode(code);
 }
 
-const toolbar = buildToolbar(() => settings, (c) => void saveSettings({ ...settings, colours: c }), (a) => showPlaceholders(a));
+const toolbar = buildToolbar(() => settings, (c) => void saveSettings({ ...settings, colours: c }), (a) => showPlaceholders(a), openInspector);
 const work = h('section', { class: 'work', hidden: true },
   h('div', { class: 'doc-head' }, title, status, h('div', { class: 'seg views', role: 'group', 'aria-label': S.view }, viewButton(false), viewButton(true)), h('div', { class: 'doc-actions' },
     button(S.save, () => void save(), { icon: 'save', kind: 'ghost' }), button(S.duplicate, () => current && void duplicate(current.path), { icon: 'copy', kind: 'ghost' }), button(S.delete, () => current && void trash([current.path]), { icon: 'trash', kind: 'ghost' })), iconButton('more', S.more, (e) => void templateMenu(current ? [current.path] : [], e))),
   h('div', { class: 'fields' }, line(S.to, fields.to, moreCopies), copies, line(S.subject, fields.subject)),
-  toolbar, notices, h('div', { class: 'panes' }, codePane, h('div', { class: 'canvas' }, target)), files);
+  toolbar, notices, h('div', { class: 'desk' }, h('div', { class: 'panes' }, codePane, h('div', { class: 'canvas' }, target)), inspector), files);
 copies.append(line(S.cc, fields.cc), line(S.bcc, fields.bcc));
 const empty = h('section', { class: 'blank' }, h('div', { class: 'mark big' }), h('p', {}, S.pick), button(S.newTemplate, () => void create(), { icon: 'plus' }));
 const openButton = button(S.open, () => void openOutlook(), { kind: 'primary', icon: 'send' });
@@ -455,8 +456,10 @@ const commands: Record<string, () => unknown> = {
 void (async () => {
   settings = await api.settings();
   theme();
-  await startEditor(target, { change: () => { touch(); window.clearTimeout(codeTimer); codeTimer = window.setTimeout(refreshCode, 300); }, state: refreshToolbar, chip: editChip, svg: confirmSvg });
+  await startEditor(target, { change: () => { touch(); refreshInspector(); window.clearTimeout(codeTimer); codeTimer = window.setTimeout(refreshCode, 300); }, state: () => { refreshToolbar(); refreshInspector(); }, chip: editChip, svg: confirmSvg });
   ed.on('focus', () => { lastField = null; applyCode(); refreshCode(); });
+  new ResizeObserver(drawFrames).observe(ed.getBody());
+  ed.on('load ResizeWindow input', drawFrames);
   ed.on('mousedown', () => document.dispatchEvent(new MouseEvent('mousedown')));
   onNative((event, id) => {
     if (event === 'changed') return void outsideChange().catch(fail);

@@ -12,6 +12,7 @@ impl Host for Stub {
     fn pick_files(&self) -> Option<Vec<PathBuf>> { self.path("files").map(|p| vec![p]) }
     fn pick_folder(&self, _: &str, _: Option<&Path>) -> Option<PathBuf> { self.path("folder") }
     fn save_file(&self, name: &str) -> Option<PathBuf> { self.path("folder").map(|p| p.join(name)) }
+    fn copy_image(&self, width: usize, height: usize, rgba: Vec<u8>) -> Result<()> { if rgba.len() == width * height * 4 { Ok(()) } else { Err("size".into()) } }
     fn trash(&self, p: &Path) -> Result<()> { Ok(if p.is_dir() { std::fs::remove_dir_all(p)? } else { std::fs::remove_file(p)? }) }
     fn open_mail(&self, _: &Path) -> bool { true }
     fn open_url(&self, _: &str) {}

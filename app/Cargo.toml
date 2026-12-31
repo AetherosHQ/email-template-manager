@@ -1,6 +1,6 @@
 [package]
 name = "email-template-manager"
-version = "0.2.0"
+version = "0.3.0"
 description = "Create, edit and organise Outlook email templates"
 authors = ["Hoang Huynh \"Aetheros\""]
 license = "MIT"
@@ -15,6 +15,8 @@ name = "etm"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 base64 = "0.22"
 encoding_rs = "0.8"
 fontdb = { version = "0.23", default-features = false, features = ["fs", "memmap"] }
