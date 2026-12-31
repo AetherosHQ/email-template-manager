@@ -254,6 +254,19 @@ await step('new template from an example', async () => {
   await w.click('.actions >> text=New template'); await w.dblclick('.example:has-text("Quote")'); await w.waitForSelector('.doc-title:has-text("Quote")'); assert.ok(existsSync(path.join(L, 'Quote.emltpl')));
   await w.click('.actions >> text=New template'); await w.waitForSelector('.gallery'); await w.keyboard.press('Escape'); await w.waitForSelector('.gallery', { state: 'detached' }); await w.click('.item:has-text("Invoice sent")'); await w.waitForSelector('.doc-title:has-text("Invoice sent")');
 });
+await step('own examples: add, start from, remove, restore', async () => {
+  const card = (n) => w.locator('.example', { has: w.locator(`b:text-is("${n}")`) }), gallery = async () => { await w.click('.actions >> text=New template'); await w.waitForSelector('.gallery'); }, before = raw(T);
+  await gallery(); await w.click('.gallery-head .btn:has-text("Add “Invoice sent”")'); await card('Invoice sent').locator('.yours').waitFor(); await sleep(200); await shot('own-example');
+  assert.equal(await w.locator('.example').count(), 12); assert.equal(await w.inputValue('.gallery .input'), 'Invoice sent'); await w.fill('.gallery .input', 'From mine'); await w.click('.gallery .primary');
+  await w.waitForSelector('.doc-title:has-text("From mine")'); assert.equal(raw('From mine.emltpl'), before);
+  await w.click('.item:has-text("Quote")', { button: 'right' }); await menuPick('Add to examples'); await w.waitForSelector('.toast:has-text("now one of your examples")');
+  await gallery(); assert.equal(await w.locator('.yours').count(), 2);
+  await card('Invoice sent').hover(); await card('Invoice sent').locator('.icon-btn').click(); await w.click('dialog.confirm .primary'); await card('Invoice sent').waitFor({ state: 'detached' }); assert.equal(raw(T), before); assert.equal(await w.locator('.yours').count(), 1);
+  await card('Newsletter').hover(); await card('Newsletter').locator('.icon-btn').click(); await card('Newsletter').waitFor({ state: 'detached' }); await card('Welcome').locator('.pick').click(); await w.keyboard.press('Delete'); await card('Welcome').waitFor({ state: 'detached' });
+  await w.keyboard.press('Escape'); await w.waitForSelector('.gallery', { state: 'detached' }); await gallery(); assert.equal(await w.locator('.example').count(), 10); assert.ok(existsSync(path.join(L, 'My news.emltpl')));
+  await w.click('.gallery-head .btn:has-text("Restore")'); await card('Welcome').waitFor(); assert.equal(await w.locator('.example').count(), 12); assert.equal(await w.locator('.gallery-head .btn:has-text("Restore")').isVisible(), false);
+  await w.keyboard.press('Escape'); await w.click('.item:has-text("Invoice sent")'); await w.waitForSelector('.doc-title:has-text("Invoice sent")');
+});
 await step('settings and dark theme', async () => { await w.click('.side-foot .btn:has-text("Settings")'); await w.selectOption('dialog select >> nth=0', 'dark'); await shot('settings'); await w.keyboard.press('Escape'); await w.click('.item:has-text("Invoice sent")'); await w.waitForTimeout(300); assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('dark'); await w.click('.brand'); await w.waitForSelector('dialog.about'); await shot('about'); await w.keyboard.press('Escape'); });
 await step('* edits made just before closing are kept', async () => {
   await w.click('.item:has-text("Invoice sent")'); await sleep(300); await caretEnd(); await w.keyboard.type(' last words'); await stop(); assert.match(html(T), /last words/);

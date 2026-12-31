@@ -59,7 +59,7 @@ export function chipify(root: Node): number {
 const LINES = 'p,td,th,h1,h2,h3,h4,h5,h6';
 
 /** Remove anything that could run. The window's own rules block scripts as well. */
-function clean(html: string): string {
+export function clean(html: string): string {
   const doc = new DOMParser().parseFromString(`<body>${html}`, 'text/html');
   doc.querySelectorAll('script, iframe, object, embed, link, meta, base, form > input[type=hidden]').forEach((e) => e.remove());
   for (const el of doc.querySelectorAll('*')) for (const a of [...el.attributes]) {

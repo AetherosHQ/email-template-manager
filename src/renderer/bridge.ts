@@ -1,5 +1,5 @@
 import type { Api, Contents } from '../shared/api';
-import type { Fields, LibraryTree, Settings } from '../shared/types';
+import type { Fields, LibraryTree, Preset, Settings } from '../shared/types';
 import { fillHtml, fillText, findPlaceholders, renameIn, report, type FillContext } from '../shared/placeholders';
 import { readSettings } from '../shared/settings';
 
@@ -26,6 +26,10 @@ export const api: Api = {
   open: (p) => native('open', p),
   save: (p, edit, mtime) => native('save', p, edit, mtime),
   create: (folder, name) => native('create', folder, name),
+  presets: async () => (await native<Preset[]>('presets')).sort((a, b) => byName(a.name, b.name)),
+  addPreset: (p) => native('addPreset', p),
+  removePreset: (p) => native('removePreset', p),
+  createFromPreset: (preset, folder, name) => native('createFromPreset', preset, folder, name),
   createFolder: (parent, name) => native('createFolder', parent, name),
   rename: (p, name) => native('rename', p, name),
   duplicate: (p) => native('duplicate', p),

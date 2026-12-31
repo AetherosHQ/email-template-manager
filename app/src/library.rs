@@ -25,11 +25,11 @@ pub fn safe_name(name: &str) -> String {
 fn named(name: &str, fallback: &str) -> String { Some(safe_name(name)).filter(|n| !n.is_empty()).unwrap_or(fallback.into()) }
 
 #[derive(Serialize)]
-pub struct Info { path: String, name: String, folder: String, subject: String, mtime: u64, size: u64 }
+pub struct Info { pub path: String, pub name: String, pub folder: String, pub subject: String, pub mtime: u64, pub size: u64 }
 #[derive(Serialize)]
-pub struct Tree { root: PathBuf, folders: Vec<String>, templates: Vec<Info> }
+pub struct Tree { pub root: PathBuf, pub folders: Vec<String>, pub templates: Vec<Info> }
 #[derive(Serialize)]
-pub struct Opened { doc: Doc, mtime: u64 }
+pub struct Opened { pub doc: Doc, pub mtime: u64 }
 #[derive(Serialize)]
 pub struct Saved { path: String, mtime: u64, size: usize }
 #[derive(Serialize, Default, Debug, PartialEq)]
@@ -118,9 +118,13 @@ impl Library {
         let data = mime::build(&mime::apply(mail, edit));
         Ok(Saved { mtime: write(&full, &data)?, path: self.rel(&full), size: data.len() })
     }
-    pub fn create(&self, folder: &str, name: &str) -> Result<String> {
-        let full = free(&self.abs(folder)?, &named(name, "Untitled"), EXT);
-        write(&full, &mime::build(&Mail::default()))?;
+    pub fn create(&self, folder: &str, name: &str) -> Result<String> { self.put(folder, name, &mime::build(&Mail::default())) }
+    /// A new template with this content, under a free name.
+    pub fn put(&self, folder: &str, name: &str, data: &[u8]) -> Result<String> {
+        let dir = self.abs(folder)?;
+        fs::create_dir_all(&dir)?;
+        let full = free(&dir, &named(name, "Untitled"), EXT);
+        write(&full, data)?;
         Ok(self.rel(&full))
     }
     pub fn create_folder(&self, parent: &str, name: &str) -> Result<String> {

@@ -13,6 +13,9 @@ export interface TemplateDoc {
   attachments: { filename: string; size: number }[];
 }
 
+/** A template the person keeps as an example to start from. */
+export interface Preset { path: string; name: string; subject: string; doc: TemplateDoc }
+
 export interface TemplateEdit {
   subject: string;
   to: string;
@@ -52,6 +55,8 @@ export interface Settings {
   fontSize: string;
   colours: string[];
   values: CustomValue[];
+  /** Examples that come with the app and were removed from the window for a new template. */
+  hiddenExamples: string[];
 }
 
 export interface FillReport {

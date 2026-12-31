@@ -17,7 +17,7 @@ It is written in Rust with [Tauri](https://tauri.app) and uses the browser engin
 - Editor for fonts, colours, lists, links, tables, borders on each side of a cell, and images
 - SVG import, converted to PNG so every recipient sees the picture
 - Placeholders such as `{{vat_number}}`, `{{today}}` or `{{today+30:d MMMM yyyy:it}}`
-- Ten example templates to start from, among them an invoice, a newsletter and an event invitation
+- Ten example templates to start from, among them an invoice, a newsletter and an event invitation. Add your own templates to them, and remove the ones you do not need
 - Click a table or an image to select it: a sidebar sets its size, position, spacing, borders and colours, and replaces, downloads or copies images
 - HTML view: indented code beside the message, and each side follows the other
 - Import and export of single templates or whole folders

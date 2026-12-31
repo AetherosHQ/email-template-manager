@@ -28,7 +28,7 @@ pub trait Host: Send + Sync {
     fn close(&self);
 }
 
-pub struct Core { pub library: Mutex<Library>, settings: Mutex<Value>, file: PathBuf, outbox: PathBuf, trashed: Mutex<Option<(String, Vec<u8>)>> }
+pub struct Core { pub library: Mutex<Library>, presets: Mutex<Library>, settings: Mutex<Value>, file: PathBuf, outbox: PathBuf, trashed: Mutex<Option<(String, Vec<u8>)>> }
 
 /// The rules for the window. Pictures from the web load only after the person allows them for the open template.
 pub fn policy(remote: bool) -> String {
@@ -50,7 +50,7 @@ impl Core {
         fs::create_dir_all(&outbox)?;
         let root = PathBuf::from(settings["library"].as_str().unwrap_or_default());
         let _ = fs::create_dir_all(&root);
-        Ok(Core { library: Mutex::new(Library::new(root)), settings: Mutex::new(settings), file, outbox, trashed: Mutex::new(None) })
+        Ok(Core { library: Mutex::new(Library::new(root)), presets: Mutex::new(Library::new(data.join("Examples"))), settings: Mutex::new(settings), file, outbox, trashed: Mutex::new(None) })
     }
     pub fn root(&self) -> PathBuf { self.library.lock().unwrap().root.clone() }
     fn store(&self, s: &Value) -> Result<()> { library::write(&self.file, &serde_json::to_vec_pretty(s)?)?; Ok(()) }
@@ -59,12 +59,22 @@ impl Core {
         fn arg<T: DeserializeOwned>(args: &Value, n: usize) -> Result<T> { Ok(serde_json::from_value(args[n].clone())?) }
         let text = |n: usize| args[n].as_str().ok_or("Text expected");
         let lib = || self.library.lock().unwrap_or_else(|e| e.into_inner());
+        let presets = || self.presets.lock().unwrap_or_else(|e| e.into_inner());
         Ok(match method {
             "tree" => json!(lib().tree()?),
             "search" => json!(lib().search(text(0)?)),
             "open" => json!(lib().open(text(0)?)?),
             "save" => json!(lib().save(text(0)?, &arg(&args, 1)?, arg(&args, 2)?)?),
             "create" => json!(lib().create(text(0)?, text(1)?)?),
+            // The examples a person adds are templates in a folder beside the settings.
+            "presets" => {
+                let mut presets = presets();
+                let list = presets.tree()?.templates;
+                json!(list.into_iter().filter_map(|t| { let doc = presets.open(&t.path).ok()?.doc; Some(json!({ "path": t.path, "name": t.name, "subject": t.subject, "doc": doc })) }).collect::<Vec<_>>())
+            }
+            "addPreset" => { let data = lib().raw(text(0)?)?; json!(presets().put("", base_name(text(0)?).trim_end_matches(EXT), &data)?) }
+            "removePreset" => { let path = text(0)?; if path.is_empty() { return Err("The examples folder stays".into()); } host.trash(&presets().abs(path)?)?; Value::Null }
+            "createFromPreset" => { let data = presets().raw(text(0)?)?; json!(lib().put(text(1)?, text(2)?, &data)?) }
             "createFolder" => json!(lib().create_folder(text(0)?, text(1)?)?),
             "rename" => json!(lib().rename(text(0)?, text(1)?)?),
             "duplicate" => json!(lib().duplicate(text(0)?)?),

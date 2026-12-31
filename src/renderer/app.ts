@@ -1,4 +1,4 @@
-import { gallery } from './gallery';
+import { gallery, type Start } from './gallery';
 import './style.css';
 import type { LibraryTree, Settings, TemplateDoc, TemplateInfo } from '../shared/types';
 import { PLACEHOLDER } from '../shared/placeholders';
@@ -280,11 +280,14 @@ async function save(): Promise<void> {
 
 /* ── Actions ── */
 async function create(): Promise<void> {
-  const start = await gallery();
-  if (!start) return;
+  let start: Start | null = null;
   try {
     await flush();
-    const p = await api.create(folder ?? '', start.name);
+    start = await gallery({ current: current && { path: current.path, name: titleOf(current.path) }, hidden: () => settings.hiddenExamples, hide: async (names) => { settings = await api.saveSettings({ ...settings, hiddenExamples: names }); } });
+  } catch (e) { fail(e); }
+  if (!start) return;
+  try {
+    const p = start.preset ? await api.createFromPreset(start.preset, folder ?? '', start.name) : await api.create(folder ?? '', start.name);
     if (start.example) {
       const { doc, mtime } = await api.open(p);
       await api.save(p, { to: doc.to, cc: doc.cc, bcc: doc.bcc, subject: start.example.subject, body: start.example.body }, mtime);
@@ -392,10 +395,11 @@ async function templateMenu(paths: string[], e: MouseEvent): Promise<void> {
   if (!paths.length) return;
   const one = paths.length === 1;
   const id = await contextMenu(e, [
-    ...(one ? [{ id: 'rename', label: S.rename }, { id: 'duplicate', label: S.duplicate }] : []), { id: 'export', label: `${S.export}…` },
+    ...(one ? [{ id: 'rename', label: S.rename }, { id: 'duplicate', label: S.duplicate }, { id: 'example', label: S.addExample }] : []), { id: 'export', label: `${S.export}…` },
     ...(one ? [{ id: 'reveal', label: mac ? S.reveal : S.revealWin }] : []), null, { id: 'trash', label: S.trash }]);
   if (id === 'rename') await rename(paths[0]!);
   if (id === 'duplicate') await duplicate(paths[0]!);
+  if (id === 'example') try { await flush(); await api.addPreset(paths[0]!); toast(S.exampleAdded(titleOf(paths[0]!))); } catch (err) { fail(err); }
   if (id === 'export') exportSheet(paths);
   if (id === 'reveal') await api.reveal(paths[0]!);
   if (id === 'trash') await trash(paths);

@@ -1,4 +1,4 @@
-import type { Fields, FillReport, LibraryTree, Settings, TemplateDoc, TemplateEdit } from './types';
+import type { Fields, FillReport, LibraryTree, Preset, Settings, TemplateDoc, TemplateEdit } from './types';
 
 /** Everything the window may ask for. The files side is in Rust (app/src/lib.rs); placeholders are filled here. */
 export interface Api {
@@ -7,6 +7,11 @@ export interface Api {
   open(path: string): Promise<{ doc: TemplateDoc; mtime: number }>;
   save(path: string, edit: TemplateEdit, mtime: number): Promise<{ path: string; mtime: number; size: number }>;
   create(folder: string, name: string): Promise<string>;
+  presets(): Promise<Preset[]>;
+  /** Copy a template to the examples. Later edits to either do not touch the other. */
+  addPreset(path: string): Promise<string>;
+  removePreset(path: string): Promise<void>;
+  createFromPreset(preset: string, folder: string, name: string): Promise<string>;
   createFolder(parent: string, name: string): Promise<string>;
   rename(path: string, name: string): Promise<string>;
   duplicate(path: string): Promise<string>;

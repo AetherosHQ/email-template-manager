@@ -15,6 +15,7 @@ export function readSettings(raw: Partial<Settings>, locale: string): Settings {
     font: text(raw.font, 'Arial, Helvetica, sans-serif'),
     fontSize: text(raw.fontSize, '11pt'),
     colours: Array.isArray(raw.colours) ? raw.colours.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 16) : [],
+    hiddenExamples: Array.isArray(raw.hiddenExamples) ? raw.hiddenExamples.filter((n) => typeof n === 'string') : [],
     values: values.filter((v) => {
       if (!v || !NAME.test(v.name) || seen.has(v.name)) return false;
       seen.add(v.name);
