@@ -1,3 +1,4 @@
+import { gallery } from './gallery';
 import './style.css';
 import type { LibraryTree, Settings, TemplateDoc, TemplateInfo } from '../shared/types';
 import { PLACEHOLDER } from '../shared/placeholders';
@@ -279,11 +280,15 @@ async function save(): Promise<void> {
 
 /* ── Actions ── */
 async function create(): Promise<void> {
-  const name = await prompt(S.newTemplate, S.untitled, S.newTemplate);
-  if (!name) return;
+  const start = await gallery();
+  if (!start) return;
   try {
     await flush();
-    const p = await api.create(folder ?? '', name);
+    const p = await api.create(folder ?? '', start.name);
+    if (start.example) {
+      const { doc, mtime } = await api.open(p);
+      await api.save(p, { to: doc.to, cc: doc.cc, bcc: doc.bcc, subject: start.example.subject, body: start.example.body }, mtime);
+    }
     clearSearch();
     await refresh();
     await open(p);

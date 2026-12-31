@@ -79,7 +79,7 @@ const menuPick = (label) => w.click(`.pop.menu >> text=${label}`);
 await step('* create folder and template', async () => {
   await w.click('[aria-label="New folder"]'); await w.fill('dialog input', 'Invoices'); await w.click('dialog .primary');
   await w.click('.folder:has-text("Invoices")');
-  await w.click('.actions >> text=New template'); await w.fill('dialog input', 'Invoice sent'); await w.keyboard.press('Enter');
+  await w.click('.actions >> text=New template'); await w.fill('.gallery .input', 'Invoice sent'); await w.keyboard.press('Enter');
   await w.waitForSelector('.doc-title:has-text("Invoice sent")');
   assert.ok(existsSync(path.join(L, 'Invoices/Invoice sent.emltpl')));
 });
@@ -243,6 +243,16 @@ await step('typing around a placeholder at the end of a line', async () => {
   await w.mouse.click(c.x + c.width + 60, c.y + c.height / 2); await w.keyboard.type(' clicked'); await saved(); assert.match(html(T), /today\+10[^}]*\}\}( |&nbsp;|\u00a0)clicked/);
   for (let i = 0; i < 8; i++) await w.keyboard.press('Backspace'); await saved(); assert.match(html(T), /today\+10[^}]*\}\}<\//);
   await w.evaluate(() => document.querySelectorAll('.item')[0].focus()); await p.click({ position: { x: 6, y: 6 } }); await w.keyboard.press(mod === 'Meta' ? 'Meta+ArrowRight' : 'End'); await w.keyboard.type(" keyed"); await saved(); assert.match(html(T), /today\+10[^}]*\}\}( |&nbsp;|\u00a0)keyed/);
+});
+await step('new template from an example', async () => {
+  await w.click('.folder >> nth=0'); await w.click('.actions >> text=New template'); await w.waitForSelector('.gallery'); assert.equal(await w.locator('.example').count(), 11); await sleep(300); await shot('gallery');
+  await w.click('.example:has-text("Newsletter")'); assert.equal(await w.inputValue('.gallery .input'), 'Newsletter'); await w.keyboard.press('ArrowRight'); assert.equal(await w.inputValue('.gallery .input'), 'Event invitation'); await w.keyboard.press('ArrowLeft');
+  await w.fill('.gallery .input', 'My news'); await w.click('.example:has-text("Newsletter")'); assert.equal(await w.inputValue('.gallery .input'), 'My news'); await w.click('.gallery .primary');
+  await w.waitForSelector('.doc-title:has-text("My news")'); await f.locator('img[alt="Hills in autumn"]').waitFor(); await shot('example');
+  const file = raw('My news.emltpl'); assert.match(file, /Content-Type: image\/png/i); assert.match(file, /X-Unsent: 1/); assert.match(file, /\{\{company_name\}\}/); assert.match(file, /cid:/);
+  assert.equal(await w.inputValue('[aria-label="Subject"]'), 'News from {{company_name}}, {{month}} {{year}}');
+  await w.click('.actions >> text=New template'); await w.dblclick('.example:has-text("Quote")'); await w.waitForSelector('.doc-title:has-text("Quote")'); assert.ok(existsSync(path.join(L, 'Quote.emltpl')));
+  await w.click('.actions >> text=New template'); await w.waitForSelector('.gallery'); await w.keyboard.press('Escape'); await w.waitForSelector('.gallery', { state: 'detached' }); await w.click('.item:has-text("Invoice sent")'); await w.waitForSelector('.doc-title:has-text("Invoice sent")');
 });
 await step('settings and dark theme', async () => { await w.click('.side-foot .btn:has-text("Settings")'); await w.selectOption('dialog select >> nth=0', 'dark'); await shot('settings'); await w.keyboard.press('Escape'); await w.click('.item:has-text("Invoice sent")'); await w.waitForTimeout(300); assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('dark'); await w.click('.brand'); await w.waitForSelector('dialog.about'); await shot('about'); await w.keyboard.press('Escape'); });
 await step('* edits made just before closing are kept', async () => {

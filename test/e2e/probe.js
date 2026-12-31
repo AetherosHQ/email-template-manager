@@ -27,6 +27,7 @@
       await wait(300); const doc = ed().getDoc(); ed().focus(); ed().selection.setCursorLocation(ed().getBody().firstChild, 0);
       const pic = doc.querySelector('img'); for (const type of ['mousedown', 'mouseup', 'click']) pic.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: doc.defaultView }));
       await wait(300); out.picked = ed().selection.getNode().nodeName; out.sidebar = document.querySelector('.crumbs')?.textContent;
+      document.querySelector('.actions .btn').click(); await wait(500); out.examples = [...document.querySelectorAll('.example .thumb:not(.none)')].filter((t) => t.shadowRoot.querySelector('div').offsetHeight > 200 && [...t.shadowRoot.querySelectorAll('img')].every((i) => i.naturalWidth)).length; document.querySelector('.gallery').close();
       sessionStorage.out = JSON.stringify(out);
       [...document.querySelectorAll('.notice button')][0].click(); // loads the page again with web pictures allowed
       return;

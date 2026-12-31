@@ -4,6 +4,8 @@ Create, edit and organise Outlook email templates (`.emltpl`), fill in dates and
 
 ![The template library and editor](docs/screenshot.png)
 
+![The examples to start a new template from](docs/gallery.png)
+
 ![The HTML view, with code beside the message](docs/html-view.png)
 
 It is written in Rust with [Tauri](https://tauri.app) and uses the browser engine already in macOS and Windows, so the app takes a few megabytes. The Mac version needs macOS 13 or later on Apple silicon. The Windows version needs Windows 10 or 11.
@@ -15,6 +17,7 @@ It is written in Rust with [Tauri](https://tauri.app) and uses the browser engin
 - Editor for fonts, colours, lists, links, tables, borders on each side of a cell, and images
 - SVG import, converted to PNG so every recipient sees the picture
 - Placeholders such as `{{vat_number}}`, `{{today}}` or `{{today+30:d MMMM yyyy:it}}`
+- Ten example templates to start from, among them an invoice, a newsletter and an event invitation
 - Click a table or an image to select it: a sidebar sets its size, position, spacing, borders and colours, and replaces, downloads or copies images
 - HTML view: indented code beside the message, and each side follows the other
 - Import and export of single templates or whole folders
