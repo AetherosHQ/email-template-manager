@@ -140,8 +140,11 @@ export function buildToolbar(get: () => Settings, save: (c: string[]) => void, p
     const mark = ed.selection.getRng().cloneRange() as Range;
     const pick = (css: string) => { closePopover(); ed.focus(); ed.selection.setRng(mark); exec('FontName', css); };
     const row = (css: string, name: string) => h('button', { type: 'button', class: 'line', style: `font-family:${css}`, onclick: () => pick(css) }, name);
+    // Reading every font on the computer can take seconds: the menu opens first, and they join it when ready.
+    const rest = h('div', {});
+    popover(font, [h('div', { class: 'cap' }, S.safeFonts), ...SAFE_FONTS.map(([c, n]) => row(c, n)), rest], { class: 'list fonts-list' });
     const others = await fonts();
-    popover(font, [h('div', { class: 'cap' }, S.safeFonts), ...SAFE_FONTS.map(([c, n]) => row(c, n)), others.length ? h('div', { class: 'cap' }, S.otherFonts) : h('span'), ...others.map((f) => row(`'${f.replace(/'/g, '')}', Arial, sans-serif`, f))], { class: 'list' });
+    if (others.length) rest.append(h('div', { class: 'cap' }, S.otherFonts), ...others.map((f) => row(`'${f.replace(/'/g, '')}', Arial, sans-serif`, f)));
   } }, fontName, icon('down'));
   const sizeName = h('span', {}, '11');
   const size = h('button', { type: 'button', class: 'drop', 'data-tip': S.size, 'aria-label': S.size, onmousedown: (e: Event) => e.preventDefault(), onclick: () => { popover(size, SIZES.map((s) => h('button', { type: 'button', class: 'line', onclick: () => { closePopover(); exec('FontSize', `${s}pt`); } }, s)), { class: 'list narrow' }); } }, sizeName, icon('down'));

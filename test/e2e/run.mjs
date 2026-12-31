@@ -95,7 +95,7 @@ await step('* typing, autosave and font on each paragraph', async () => {
 });
 await step('text formatting', async () => {
   await selectText('Second'); await tool('Bold'); await tool('Italic'); await tool('Underline'); await tool('Strikethrough');
-  await tool('Font'); await w.click('.pop >> text=Georgia'); await tool('Size'); await w.click('.pop .line:text-is("18")');
+  await tool('Font'); if (real) await w.locator('.pop .cap').nth(1).waitFor({ timeout: 60000 }); await w.click('.pop >> text=Georgia'); await tool('Size'); await w.click('.pop .line:text-is("18")');
   await tool('Text colour'); await w.click('.pop [title="#1e88e5"]'); await tool('Highlight'); await w.click('.pop [title="#fff59d"]');
   await selectText('line'); await tool('Centre'); await tool('Line spacing'); await w.click('.pop .line:text-is("1.5")'); await tool('Paragraph background'); await w.click('.pop [title="#dcedff"]');
   await saved(); const h = html(T);

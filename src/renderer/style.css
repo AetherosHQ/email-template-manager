@@ -194,6 +194,7 @@ main.coding > aside.side.side, main.coding > .middle { display: none; }
 /* Popovers */
 .pop { position: fixed; z-index: 50; display: grid; gap: 10px; padding: 12px; max-height: calc(100vh - 16px); overflow: auto; background: var(--ae-surface); border: var(--ae-border-strong); box-shadow: var(--ae-shadow); }
 .pop.list { gap: 0; padding: 6px; width: 250px; max-height: 420px; }
+.pop.fonts-list { height: min(420px, calc(100vh - 16px)); align-content: start; }
 .pop.list.narrow { width: 84px; }
 .pop.list.wide { width: 300px; max-height: 480px; }
 .pop.list .cap { padding: 10px 8px 6px; }
