@@ -1,0 +1,110 @@
+{
+  "name": "email-template-manager",
+  "productName": "Email Template Manager",
+  "version": "0.1.0",
+  "description": "Create, edit and organise email templates, fill placeholders and open them in Outlook.",
+  "author": "Hoang Huynh \"Aetheros\"",
+  "license": "MIT",
+  "homepage": "https://github.com/AetherosHQ/email-template-manager",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AetherosHQ/email-template-manager.git"
+  },
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "devDependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
+    "@fontsource-variable/jetbrains-mono": "^6.0.2",
+    "@fontsource/bebas-neue": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "hugerte": "^1.0.15",
+    "lucide-static": "^1.98.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "check": "tsc",
+    "test": "node scripts/test.mjs",
+    "test:app": "npm run build && node test/e2e/run.mjs",
+    "pack:mac": "node scripts/build.mjs --release && electron-builder --mac --publish never",
+    "pack:win": "node scripts/build.mjs --release && electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "online.aetheros.email-template-manager",
+    "copyright": "Copyright © 2026 Hoang Huynh \"Aetheros\"",
+    "files": [
+      "dist/**/*",
+      "!dist/**/*.map",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/THIRD-PARTY-LICENCES.txt",
+        "to": "THIRD-PARTY-LICENCES.txt"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      }
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "electronLanguages": [
+      "en"
+    ],
+    "artifactName": "Email-Template-Manager-${version}-${os}-${arch}.${ext}",
+    "fileAssociations": [
+      {
+        "ext": "emltpl",
+        "name": "Outlook email template",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.icns",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "darkModeSupport": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon-source.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

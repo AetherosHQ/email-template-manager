@@ -1,0 +1,437 @@
+import './style.css';
+import type { LibraryTree, Settings, TemplateDoc, TemplateInfo } from '../shared/types';
+import { PLACEHOLDER } from '../shared/placeholders';
+import { api, button, fail, h, icon, iconButton, prompt, sheet, toast } from './dom';
+import { change, changedBody, currentBody, ed, hasRemoteImages, inlineFonts, insertPlaceholder, markSaved, reloadRemote, setDoc, startEditor } from './editor';
+import { buildToolbar, confirmSvg, insertImage, linkDialog, openMenu, refreshToolbar, sourceDialog } from './toolbar';
+import { askValues, placeholderMenu, previewSheet, settingsSheet, valuesSheet } from './values';
+import { shrink } from './images';
+import { S } from './strings';
+
+let settings: Settings;
+let tree: LibraryTree = { root: '', folders: [], templates: [] };
+let folder: string | null = null; // null shows every template
+let query = '';
+let matches: Set<string> | null = null;
+let current: { path: string; mtime: number; doc: TemplateDoc } | null = null;
+let selected = new Set<string>();
+let dirtyFields = false;
+let dirty = false;
+let timer = 0;
+let queue: Promise<unknown> = Promise.resolve();
+
+const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const titleOf = (p: string) => base(p).replace(/\.emltpl$/i, '');
+const inside = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
+
+/* ── Layout ── */
+const folderList = h('nav', { class: 'folders', 'aria-label': S.folders });
+const list = h('div', { class: 'list-items', role: 'listbox', 'aria-label': S.allTemplates, 'aria-multiselectable': 'true' });
+const searchBox = h('input', { class: 'input', type: 'search', placeholder: S.search, 'aria-label': S.search });
+const status = h('span', { class: 'status' });
+const title = h('button', { type: 'button', class: 'doc-title', 'data-tip': S.rename, onclick: () => current && void rename(current.path) });
+const fields: Record<'to' | 'cc' | 'bcc' | 'subject', HTMLInputElement> = { to: addr('to'), cc: addr('cc'), bcc: addr('bcc'), subject: addr('subject') };
+const copies = h('div', { class: 'copies', hidden: true });
+const moreCopies = h('button', { type: 'button', class: 'mini', onclick: () => { copies.hidden = false; moreCopies.hidden = true; fields.cc.focus(); } }, `${S.cc} ${S.bcc}`);
+const notices = h('div', { class: 'notices' });
+const files = h('div', { class: 'files' });
+const target = h('textarea', { 'aria-label': S.text });
+let lastField: HTMLInputElement | null = null;
+
+function addr(name: 'to' | 'cc' | 'bcc' | 'subject'): HTMLInputElement {
+  const input = h('input', { type: 'text', 'aria-label': S[name], spellcheck: name === 'subject' ? 'true' : 'false' });
+  input.addEventListener('input', () => { dirtyFields = true; paint(input); touch(); });
+  input.addEventListener('focus', () => { lastField = input; });
+  input.addEventListener('scroll', () => paint(input));
+  return input;
+}
+/** Colour the placeholders behind a one-line field. */
+function paint(input: HTMLInputElement): void {
+  const back = input.previousElementSibling as HTMLElement | null;
+  if (!back) return;
+  const out: Node[] = [];
+  let last = 0;
+  for (const m of input.value.matchAll(PLACEHOLDER)) {
+    out.push(document.createTextNode(input.value.slice(last, m.index)), h('mark', {}, m[0]));
+    last = m.index + m[0].length;
+  }
+  out.push(document.createTextNode(input.value.slice(last)));
+  back.replaceChildren(...out);
+  back.scrollLeft = input.scrollLeft;
+}
+const line = (label: string, input: HTMLInputElement, extra?: HTMLElement) => h('div', { class: 'line-field' }, h('label', { onclick: () => input.focus() }, label), h('div', { class: 'overlay' }, h('div', { class: 'back', 'aria-hidden': 'true' }), input), extra);
+
+const toolbar = buildToolbar(() => settings, (c) => void saveSettings({ ...settings, colours: c }), (a) => showPlaceholders(a));
+const work = h('section', { class: 'work', hidden: true },
+  h('div', { class: 'doc-head' }, title, status, iconButton('more', S.settings, (e) => void templateMenu(current ? [current.path] : [], e))),
+  h('div', { class: 'fields' }, line(S.to, fields.to, moreCopies), copies, line(S.subject, fields.subject)),
+  toolbar, notices, h('div', { class: 'canvas' }, target), files);
+copies.append(line(S.cc, fields.cc), line(S.bcc, fields.bcc));
+const empty = h('section', { class: 'blank' }, h('div', { class: 'mark big' }), h('p', {}, S.pick), button(S.newTemplate, () => void create(), { icon: 'plus' }));
+const openButton = button(S.open, () => void openOutlook(), { kind: 'primary', icon: 'send' });
+const previewButton = button(S.preview, () => void preview(), { icon: 'eye' });
+
+document.body.append(
+  h('header', { class: `top ${api.platform}` },
+    h('button', { type: 'button', class: 'brand', 'aria-label': S.about, onclick: () => void about() }, h('span', { class: 'mark' }), h('span', { class: 'word' }, S.app)),
+    h('div', { class: 'actions' }, button(S.newTemplate, () => void create(), { icon: 'plus' }), button(S.import, () => void importDialog(), { icon: 'download' }), button(S.export, () => void exportSheet(), { icon: 'upload' })),
+    h('div', { class: 'actions right' }, previewButton, openButton)),
+  h('main', {},
+    h('aside', { class: 'side' }, h('div', { class: 'side-head' }, h('span', { class: 'cap' }, S.folders), iconButton('folderPlus', S.newFolder, () => void createFolder(folder ?? ''))), folderList,
+      h('div', { class: 'side-foot' }, button(S.values, () => showValues(), { icon: 'braces', kind: 'ghost' }), button(S.settings, () => showSettings(), { icon: 'settings', kind: 'ghost' }))),
+    h('section', { class: 'middle' }, h('div', { class: 'search' }, icon('search'), searchBox), list),
+    empty, work));
+
+/* ── Library ── */
+const shown = (): TemplateInfo[] => tree.templates.filter((t) => (matches ? matches.has(t.path) : folder === null || t.folder === folder));
+
+function draw(): void {
+  const row = (path: string | null, name: string, depth: number, n: number) => {
+    const el = h('button', { type: 'button', class: 'folder', style: `padding-left:${14 + depth * 16}px`, 'data-active': String(!matches && folder === path), draggable: path ? 'true' : undefined,
+      onclick: () => { folder = path; clearSearch(); draw(); }, ondblclick: () => path && void rename(path), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); void folderMenu(path ?? ''); },
+      ondragstart: (e: DragEvent) => e.dataTransfer?.setData('application/x-library', JSON.stringify([path])) }, icon(path === null ? 'inbox' : 'folder'), h('span', {}, name), h('small', {}, String(n)));
+    dropZone(el, path ?? '');
+    return el;
+  };
+  const active = document.activeElement;
+  const had = folderList.contains(active) ? 'folder' : list.contains(active) ? 'list' : '';
+  folderList.replaceChildren(row(null, S.allTemplates, 0, tree.templates.length), ...tree.folders.map((f) => row(f, base(f), f.split('/').length - 1, tree.templates.filter((t) => inside(t.path, f)).length)));
+  const items = shown();
+  selected = new Set([...selected].filter((p) => items.some((t) => t.path === p)));
+  list.replaceChildren(...(items.length ? items.map(item) : [h('p', { class: 'note' }, matches ? S.noResults : S.noTemplates)]));
+  if (had === 'folder') folderList.querySelector<HTMLElement>('[data-active="true"]')?.focus();
+  if (had === 'list') list.querySelector<HTMLElement>('[data-active="true"]')?.focus();
+  const has = !!current;
+  work.hidden = !has;
+  empty.hidden = has;
+  openButton.disabled = previewButton.disabled = !has;
+  if (current) title.textContent = titleOf(current.path);
+}
+
+function item(t: TemplateInfo): HTMLElement {
+  return h('button', { type: 'button', class: 'item', role: 'option', 'aria-selected': String(selected.has(t.path)), 'data-active': String(current?.path === t.path), draggable: 'true',
+    onclick: (e: MouseEvent) => {
+      if (e.metaKey || e.ctrlKey) {
+        if (!selected.size && current && shown().some((x) => x.path === current!.path)) selected.add(current.path);
+        selected.has(t.path) ? selected.delete(t.path) : selected.add(t.path);
+        draw();
+      } else { selected.clear(); void open(t.path); }
+    },
+    oncontextmenu: (e: MouseEvent) => { e.preventDefault(); void templateMenu(selected.has(t.path) ? [...selected] : [t.path], e); },
+    onkeydown: (e: KeyboardEvent) => {
+      const el = e.currentTarget as HTMLElement;
+      if (e.key === 'ArrowDown') { e.preventDefault(); (el.nextElementSibling as HTMLElement | null)?.focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); (el.previousElementSibling as HTMLElement | null)?.focus(); }
+      if (e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) { e.preventDefault(); void trash(selected.has(t.path) ? [...selected] : [t.path]); }
+    },
+    ondragstart: (e: DragEvent) => e.dataTransfer?.setData('application/x-library', JSON.stringify(selected.has(t.path) ? [...selected] : [t.path])) },
+    h('b', {}, t.name), h('span', {}, t.subject || S.noSubject), h('small', {}, `${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(t.mtime)}${matches || folder === null ? (t.folder ? ` · ${t.folder}` : '') : ''}`));
+}
+
+function dropZone(el: HTMLElement, to: string): void {
+  el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.some((t) => t === 'application/x-library' || t === 'Files')) { e.preventDefault(); el.classList.add('drop'); } });
+  el.addEventListener('dragleave', () => el.classList.remove('drop'));
+  el.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    el.classList.remove('drop');
+    const own = e.dataTransfer?.getData('application/x-library');
+    if (own) void move(JSON.parse(own) as string[], to);
+    else void importFiles([...(e.dataTransfer?.files ?? [])], to);
+  });
+}
+
+async function refresh(): Promise<void> {
+  tree = await api.tree();
+  if (folder && !tree.folders.includes(folder)) folder = null;
+  if (query) matches = new Set(await api.search(query));
+  draw();
+}
+
+/** Follow the library when files change outside the app. */
+async function outsideChange(): Promise<void> {
+  await flush();
+  await refresh();
+  if (!current) return;
+  const now = tree.templates.find((t) => t.path === current!.path);
+  if (!now) { current = null; draw(); } else if (now.mtime !== current.mtime && !dirty) await open(current.path, true);
+}
+
+function clearSearch(): void { query = searchBox.value = ''; matches = null; }
+
+async function open(path: string, force = false): Promise<void> {
+  if (!force && current?.path === path) return;
+  await flush();
+  try {
+    const { doc, mtime } = await api.open(path);
+    await api.allowRemote(false);
+    current = { path, mtime, doc };
+    work.hidden = false;
+    empty.hidden = true;
+    for (const k of ['to', 'cc', 'bcc', 'subject'] as const) { fields[k].value = doc[k]; paint(fields[k]); }
+    copies.hidden = !(doc.cc || doc.bcc);
+    moreCopies.hidden = !copies.hidden;
+    lastField = null;
+    setDoc(doc, settings.font, settings.fontSize);
+    window.clearTimeout(timer);
+    dirty = dirtyFields = false;
+    showStatus('');
+    files.replaceChildren(...doc.attachments.map((a) => h('span', { class: 'file' }, icon('clip'), a.filename)));
+    notices.replaceChildren();
+    if (hasRemoteImages()) notice(S.remote, S.remoteShow, async (el) => { await api.allowRemote(true); el.remove(); reloadRemote(); });
+    sizeNotice(tree.templates.find((t) => t.path === path)?.size ?? 0);
+    draw();
+    refreshToolbar();
+  } catch (e) { fail(e); }
+}
+
+function notice(text: string, action: string, run: (el: HTMLElement) => void, id = ''): void {
+  if (id) notices.querySelector(`[data-id="${id}"]`)?.remove();
+  const el = h('div', { class: 'notice', 'data-id': id }, h('span', {}, text), button(action, () => run(el)));
+  notices.append(el);
+}
+function sizeNotice(size: number): void {
+  notices.querySelector('[data-id="size"]')?.remove();
+  if (size > 5 * 1024 * 1024) notice(S.big((size / 1024 / 1024).toFixed(1)), S.reduce, () => void reduceImages(), 'size');
+}
+async function reduceImages(): Promise<void> {
+  const jobs: [HTMLImageElement, string][] = [];
+  for (const i of ed.getBody().querySelectorAll('img') as NodeListOf<HTMLImageElement>) {
+    try {
+      const data = i.src.startsWith('blob:') ? await fetch(i.src).then((r) => r.blob()).then((b) => new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsDataURL(b); })) : i.src;
+      const s = await shrink(data, i.offsetWidth);
+      if (s) jobs.push([i, s]);
+    } catch { /* an image that cannot be read stays as it is */ }
+  }
+  if (!jobs.length) { toast(S.notReduced); return; }
+  change(() => jobs.forEach(([i, src]) => { const w = i.offsetWidth; const hgt = i.offsetHeight; ed.dom.setAttribs(i, { src, 'data-mce-src': src, width: String(w), height: String(hgt) }); }));
+  touch();
+  await flush();
+  toast(S.reduced);
+}
+
+/* ── Saving ── */
+function showStatus(state: '' | 'unsaved' | 'saved'): void { status.dataset.state = state; status.textContent = state ? S[state] : ''; }
+function touch(): void {
+  if (!current) return;
+  dirty = true;
+  showStatus('unsaved');
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => void flush(), 900);
+}
+
+/** Write pending edits. Calls run one after another, so a save never overtakes another. */
+function flush(): Promise<void> {
+  window.clearTimeout(timer);
+  const job = queue.then(async () => {
+    if (!current || !dirty) return;
+    const at = current;
+    const body = changedBody();
+    dirty = false;
+    if (body === null && !dirtyFields) { showStatus(''); return; }
+    const values = Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value])) as Record<'to' | 'cc' | 'bcc' | 'subject', string>;
+    dirtyFields = false;
+    try {
+      const r = await api.save(at.path, { ...values, body: body ?? currentBody() }, at.mtime);
+      at.mtime = r.mtime;
+      if (r.path !== at.path) { at.path = r.path; toast(S.copyMade); }
+      if (!dirty) { markSaved(); showStatus('saved'); }
+      sizeNotice(r.size);
+      const t = tree.templates.find((x) => x.path === r.path);
+      if (t) { Object.assign(t, { subject: values.subject, mtime: r.mtime, size: r.size }); draw(); } else await refresh();
+    } catch (e) { dirty = dirtyFields = true; showStatus('unsaved'); fail(e); }
+  });
+  queue = job.catch(() => {});
+  return job;
+}
+window.flushEdits = flush;
+
+/* ── Actions ── */
+async function create(): Promise<void> {
+  const name = await prompt(S.newTemplate, S.untitled, S.newTemplate);
+  if (!name) return;
+  try {
+    await flush();
+    const p = await api.create(folder ?? '', name);
+    clearSearch();
+    await refresh();
+    await open(p);
+    fields.subject.focus();
+  } catch (e) { fail(e); }
+}
+async function createFolder(parent: string): Promise<void> {
+  const name = await prompt(S.newFolder, S.newFolder, S.newFolder);
+  if (!name) return;
+  try { folder = await api.createFolder(parent, name); clearSearch(); await refresh(); } catch (e) { fail(e); }
+}
+/** Keep the open template and folder in step with a move or a rename. */
+function follow(from: string, to: string): void {
+  if (current && inside(current.path, from)) current.path = to + current.path.slice(from.length);
+  if (folder && inside(folder, from)) folder = to + folder.slice(from.length);
+}
+async function rename(path: string): Promise<void> {
+  const name = await prompt(S.rename, titleOf(path), S.rename);
+  if (!name) return;
+  try { await flush(); follow(path, await api.rename(path, name)); await refresh(); toast(S.renamed); } catch (e) { fail(e); }
+}
+async function move(paths: string[], to: string): Promise<void> {
+  try {
+    await flush();
+    for (const p of paths) if (p && dirOf(p) !== to && !inside(to, p)) follow(p, await api.move(p, to));
+    selected.clear();
+    await refresh();
+    toast(S.moved);
+  } catch (e) { fail(e); await refresh(); }
+}
+async function trash(paths: string[]): Promise<void> {
+  if (!paths.length) return;
+  const isFolder = paths.length === 1 && tree.folders.includes(paths[0]!);
+  const n = isFolder ? tree.templates.filter((t) => inside(t.path, paths[0]!)).length : paths.length;
+  if (isFolder && n && !await api.confirm(S.deleteFolder(base(paths[0]!)), S.deleteFolderDetail(n), S.trash)) return;
+  if (!isFolder && n > 1 && !await api.confirm(S.deleteMany(n), '', S.trash)) return;
+  try {
+    await flush();
+    let undo = false;
+    for (const p of paths) {
+      undo = (await api.trash(p)).undo;
+      if (current && inside(current.path, p)) current = null;
+      if (folder && inside(folder, p)) folder = dirOf(p) || null;
+    }
+    await refresh();
+    toast(paths.length === 1 ? S.deleted(titleOf(paths[0]!)) : S.trash, undo && paths.length === 1 ? { label: S.undo, run: () => void api.undoTrash().then(async (p) => { await refresh(); if (p) await open(p); }).catch(fail) } : undefined);
+  } catch (e) { fail(e); await refresh(); }
+}
+async function afterImport(r: { added: string[]; skipped: string[] } | null): Promise<void> {
+  if (!r) return;
+  clearSearch();
+  await refresh();
+  toast(S.imported(r.added.length, r.skipped.length));
+  if (r.added[0]) { folder = dirOf(r.added[0]) || null; await open(r.added[0]); }
+}
+const importDialog = () => api.importDialog(folder ?? '').then(afterImport).catch(fail);
+const importFiles = (list2: File[], to = folder ?? '') => (list2.length ? api.importPaths(list2.map((f) => api.pathOf(f)).filter(Boolean), to).then(afterImport).catch(fail) : Promise.resolve());
+
+async function ask(paths: string[], action: string): Promise<Record<string, string> | null> {
+  const r = await api.report(paths);
+  return askValues([...r.ask.map((v) => ({ name: v.name, value: v.value })), ...r.missing.map((name) => ({ name, value: '' }))], action);
+}
+
+function exportSheet(paths?: string[]): void {
+  const list2 = paths ?? (selected.size ? [...selected] : current && shown().some((t) => t.path === current!.path) ? [current.path] : [folder ?? '']);
+  const n = tree.templates.filter((t) => list2.some((p) => p === '' || inside(t.path, p))).length;
+  if (!n) { toast(S.nothingToExport); return; }
+  const go = async (filled: boolean) => {
+    el.close();
+    try {
+      await flush();
+      const answers = filled ? await ask(list2, S.export) : {};
+      if (!answers) return;
+      const r = await api.exportItems(list2, filled, answers);
+      if (r) toast(S.exported(r.count));
+    } catch (e) { fail(e); }
+  };
+  const choice = (text: string, hint: string, filled: boolean) => h('button', { type: 'button', class: 'choice', onclick: () => void go(filled) }, h('b', {}, text), h('span', {}, hint));
+  const el = sheet(S.exportTitle, [h('p', { class: 'lead' }, n === 1 ? titleOf(tree.templates.find((t) => list2.some((p) => p === '' || inside(t.path, p)))!.path) : `${n} ${S.allTemplates.toLowerCase().replace('all ', '')}`), choice(S.exportKeep, S.exportKeepHint, false), choice(S.exportFill, S.exportFillHint, true)], []);
+}
+
+async function openOutlook(): Promise<void> {
+  if (!current) return;
+  try {
+    await flush();
+    const answers = await ask([current.path], S.open);
+    if (!answers) return;
+    if (await api.openInOutlook(current.path, answers) === 'opened') toast(S.opened);
+    else sheet(S.noOutlook, [h('p', { class: 'lead' }, S.noOutlookDetail)], [button(S.export, () => { document.querySelector('dialog')?.close(); exportSheet([current!.path]); }, { kind: 'primary' })]);
+  } catch (e) { fail(e); }
+}
+async function preview(): Promise<void> {
+  if (!current) return;
+  try { await flush(); previewSheet((await api.preview(current.path, {})).doc, () => void openOutlook()); } catch (e) { fail(e); }
+}
+
+async function templateMenu(paths: string[], _e: Event): Promise<void> {
+  if (!paths.length) return;
+  const one = paths.length === 1;
+  const id = await api.menu([
+    ...(one ? [{ id: 'rename', label: S.rename }, { id: 'duplicate', label: S.duplicate }] : []), { id: 'export', label: `${S.export}…` },
+    ...(one ? [{ id: 'reveal', label: api.platform === 'darwin' ? S.reveal : S.revealWin }] : []), { id: '', label: '', separator: true }, { id: 'trash', label: S.trash }]);
+  if (id === 'rename') await rename(paths[0]!);
+  if (id === 'duplicate') { try { await flush(); const p = await api.duplicate(paths[0]!); await refresh(); await open(p); } catch (e) { fail(e); } }
+  if (id === 'export') exportSheet(paths);
+  if (id === 'reveal') await api.reveal(paths[0]!);
+  if (id === 'trash') await trash(paths);
+}
+async function folderMenu(path: string): Promise<void> {
+  const id = await api.menu([{ id: 'new', label: S.newFolder }, ...(path ? [{ id: 'rename', label: S.rename }] : []), { id: 'export', label: `${S.export}…` }, { id: 'reveal', label: api.platform === 'darwin' ? S.reveal : S.revealWin }, ...(path ? [{ id: '', label: '', separator: true }, { id: 'trash', label: S.trash }] : [])]);
+  if (id === 'new') await createFolder(path);
+  if (id === 'rename') await rename(path);
+  if (id === 'export') exportSheet([path]);
+  if (id === 'reveal') await api.reveal(path);
+  if (id === 'trash') await trash([path]);
+}
+
+/* ── Placeholders and settings ── */
+function showPlaceholders(anchor: Element): void {
+  if (!current) return;
+  const into = lastField;
+  placeholderMenu(anchor, settings, (text) => {
+    if (!into) { insertPlaceholder(text); return; }
+    into.focus();
+    into.setRangeText(`{{${text}}}`, into.selectionStart ?? into.value.length, into.selectionEnd ?? into.value.length, 'end');
+    into.dispatchEvent(new Event('input'));
+  }, showValues);
+}
+function editChip(el: HTMLElement): void {
+  const frame = document.querySelector('.canvas iframe')!.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  const anchor = h('span', { class: 'anchor', style: `left:${frame.left + r.left}px;top:${frame.top + r.top}px;width:${r.width}px;height:${r.height}px` });
+  document.body.append(anchor);
+  placeholderMenu(anchor, settings, (text) => insertPlaceholder(text, el), showValues, el.dataset.ph);
+  setTimeout(() => anchor.remove(), 0);
+}
+async function saveSettings(s: Settings): Promise<void> { settings = await api.saveSettings(s); theme(); }
+const showValues = () => valuesSheet(() => settings, saveSettings, flush);
+const showSettings = () => settingsSheet(settings, saveSettings, async () => { await flush(); const s = await api.chooseLibrary(); if (s) { settings = s; current = null; folder = null; clearSearch(); await refresh(); } return s; });
+function theme(): void {
+  const dark = settings.theme === 'dark' || (settings.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+
+async function about(): Promise<void> {
+  const a = await api.about();
+  sheet('Email Template Manager', [h('div', { class: 'mark big' }), h('p', { class: 'lead' }, `${a.version} · ${S.by}`), h('p', {}, S.about), h('p', { class: 'note' }, S.trademark), h('div', { class: 'cap' }, S.libraries), h('ul', { class: 'libs' }, ...a.licences.map((l) => h('li', {}, h('span', {}, `${l.name} ${l.version}`), h('small', {}, l.licence))))], [], { class: 'about' });
+}
+
+/* ── Start ── */
+let searchTimer = 0;
+searchBox.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(async () => { query = searchBox.value.trim(); matches = query ? new Set(await api.search(query)) : null; draw(); }, 120); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme);
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => { e.preventDefault(); void importFiles([...(e.dataTransfer?.files ?? [])]); });
+document.addEventListener('import-files', (e) => void importFiles((e as CustomEvent<File[]>).detail));
+dropZone(list, '');
+list.addEventListener('drop', (e) => e.stopPropagation(), true);
+
+const commands: Record<string, () => unknown> = {
+  new: create, 'new-folder': () => createFolder(folder ?? ''), import: importDialog, export: () => exportSheet(), preview, outlook: openOutlook, settings: showSettings, values: showValues, about,
+  undo: () => (document.activeElement?.matches('input,textarea') ? document.execCommand('undo') : current && ed.execCommand('Undo')), redo: () => (document.activeElement?.matches('input,textarea') ? document.execCommand('redo') : current && ed.execCommand('Redo')),
+  search: () => searchBox.focus(), placeholder: () => showPlaceholders(toolbar.querySelector('.labelled')!), image: () => current && insertImage(), link: () => current && linkDialog(), table: () => current && openMenu('table'), source: () => current && sourceDialog(),
+};
+
+void (async () => {
+  settings = await api.settings();
+  theme();
+  await startEditor(target, { change: touch, state: refreshToolbar, chip: editChip, svg: confirmSvg });
+  ed.on('focus', () => { lastField = null; });
+  ed.on('mousedown', () => document.dispatchEvent(new MouseEvent('mousedown')));
+  api.on('changed', () => void outsideChange().catch(fail));
+  api.on('command', (id) => {
+    if (id.startsWith('imported:')) { void refresh().then(() => open(id.slice(9))); return; }
+    if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(id)) return;
+    void commands[id]?.();
+  });
+  await refresh();
+  document.documentElement.dataset.ready = 'true';
+})().catch(fail);
+void inlineFonts;

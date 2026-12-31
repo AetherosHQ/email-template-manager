@@ -1,0 +1,242 @@
+import type { TemplateDoc } from '../shared/types';
+import { PLACEHOLDER } from '../shared/placeholders';
+import { isImage, toPicture, type Picture } from './images';
+import { S } from './strings';
+import { toast } from './dom';
+
+export interface EditorHooks { change(): void; state(): void; chip(el: HTMLElement): void; svg(p: Picture): Promise<Picture | null> }
+
+export let ed: any;
+let baseline = '';
+let loading = false;
+
+const PAGE = `
+  html { background: #fff; } body { margin: 24px 28px !important; min-height: 60vh; color: #000; line-height: normal; overflow-wrap: break-word; }
+  body p { margin: 0 0 1em; }
+  .ph { background: #fde3f3; color: #a8036a; outline: 1px solid #e0068f; padding: 0 4px; cursor: pointer; white-space: nowrap; }
+  .ph[data-mce-selected] { outline: 2px solid #e0068f !important; }
+  table:not([border]) td:not([style*="border"]), table[border="0"] td:not([style*="border"]), td[style*="none"] { outline: 1px dashed rgba(120,90,150,.28); outline-offset: -1px; }
+  td[data-mce-selected]::after, th[data-mce-selected]::after { background-color: rgba(224,6,143,.12) !important; border-color: rgba(224,6,143,.5) !important; }
+  img[data-mce-selected], hr[data-mce-selected] { outline: 2px solid #e0068f !important; }
+  .mce-content-body div.mce-resizehandle { background: #e0068f !important; border-color: #fff !important; }`;
+
+/** The format and language stay in the tooltip, so labels keep short. */
+const label = (text: string) => text.split(':')[0]!;
+export function chip(text: string, doc: Document): HTMLElement {
+  const s = doc.createElement('span');
+  s.className = 'ph';
+  s.contentEditable = 'false';
+  s.dataset.ph = text;
+  s.textContent = label(text);
+  s.title = `{{${text}}}`;
+  return s;
+}
+
+/** Turn {{name}} in text into labels. */
+export function chipify(root: Node): number {
+  const doc = root.ownerDocument ?? (root as Document);
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  while (walker.nextNode()) {
+    const t = walker.currentNode as Text;
+    if (t.data.includes('{{') && !t.parentElement?.closest('.ph, style, script, textarea')) texts.push(t);
+  }
+  let n = 0;
+  for (const t of texts) {
+    const parts = document.createDocumentFragment();
+    let last = 0;
+    for (const m of t.data.matchAll(PLACEHOLDER)) {
+      parts.append(t.data.slice(last, m.index), chip(m[1]!.replace(/\u00a0/g, ' '), doc));
+      last = m.index + m[0].length;
+      n++;
+    }
+    if (last) { parts.append(t.data.slice(last)); t.replaceWith(parts); }
+  }
+  return n;
+}
+
+const LINES = 'p,td,th,h1,h2,h3,h4,h5,h6';
+
+/** Remove anything that could run. The window's own rules block scripts as well. */
+function clean(html: string): string {
+  const doc = new DOMParser().parseFromString(`<body>${html}`, 'text/html');
+  doc.querySelectorAll('script, iframe, object, embed, link, meta, base, form > input[type=hidden]').forEach((e) => e.remove());
+  for (const el of doc.querySelectorAll('*')) for (const a of [...el.attributes]) {
+    if (/^on/i.test(a.name) || (/^(href|src|action|formaction|xlink:href)$/i.test(a.name) && /^\s*(javascript|vbscript|data:text)/i.test(a.value))) el.removeAttribute(a.name);
+  }
+  // A lone space only keeps an empty line open: show it as an empty line.
+  for (const b of doc.querySelectorAll(LINES)) if (b.textContent === '\u00a0' && !b.children.length) b.innerHTML = '<br>';
+  chipify(doc.body);
+  // The caret needs some text on each side of a label. These marks never reach the file.
+  for (const c of doc.querySelectorAll('.ph')) { if (!c.nextSibling?.textContent) c.after('\u200b'); if (!c.previousSibling?.textContent) c.before('\u200b'); }
+  return doc.body.innerHTML;
+}
+
+export async function startEditor(target: HTMLElement, hooks: EditorHooks): Promise<void> {
+  await window.hugerte.init({
+    target, height: '100%', width: '100%', resize: false, menubar: false, toolbar: false, statusbar: false, branding: false, contextmenu: false, promotion: false,
+    base_url: '/hugerte', suffix: '.min', skin: 'oxide', content_css: false, content_style: PAGE, plugins: 'table lists advlist autolink link',
+    browser_spellcheck: true, convert_urls: false, relative_urls: false, entity_encoding: 'raw', indent: false, verify_html: false, valid_elements: '*[*]', valid_children: '+body[style],+div[style]', allow_conditional_comments: true,
+    automatic_uploads: false, paste_data_images: true, object_resizing: 'img,table', table_toolbar: '', table_sizing_mode: 'fixed', table_use_colgroups: false, link_context_toolbar: false, formats: { removeformat: [{ selector: 'b,strong,em,i,font,u,strike,s,sub,sup,span:not(.ph)', remove: 'all', split: true, block_expand: true, expand: false, deep: true }, { selector: 'p,div,h1,h2,h3,h4,h5,h6', attributes: ['style', 'class', 'align'], split: false, expand: false, deep: true }] },
+    setup(editor: any) {
+      ed = editor;
+      editor.on('PreInit', () => {
+        editor.serializer.addNodeFilter('span', (nodes: any[]) => {
+          for (const n of nodes) {
+            const name = n.attr('data-ph');
+            if (!name || !/\bph\b/.test(n.attr('class') ?? '')) continue;
+            const t = new window.hugerte.html.Node('#text', 3);
+            t.value = `{{${name}}}`;
+            n.replace(t);
+          }
+        });
+      });
+      // Outlook closes up empty lines and cells unless they hold a space.
+      editor.on('PreProcess', (e: { node: Element }) => { for (const b of e.node.querySelectorAll(LINES)) if (b.children.length === 1 && b.firstElementChild!.nodeName === 'BR' && !b.textContent!.replace(/[\u200b\ufeff\s]/g, '')) b.innerHTML = '&nbsp;';
+        // Outlook for Windows reads the width attribute, so it follows the style.
+        for (const c of e.node.querySelectorAll<HTMLElement>('td[width],th[width],table[width]')) { const w = parseFloat(c.style.width); if (/px$/.test(c.style.width) && w) c.setAttribute('width', String(Math.round(w))); }
+      });
+      editor.on('PastePostProcess', (e: { node: Node }) => { chipify(e.node); });
+      editor.on('input', () => typedChip());
+      // Text typed with the caret inside a label would be lost: put the caret after the label.
+      editor.on('keydown', (e: KeyboardEvent) => {
+        const r: Range = editor.selection.getRng();
+        const c = r.collapsed && !e.metaKey && (e.key.length === 1 || e.key === 'Enter') ? (r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer as Element)?.closest('.ph') : null;
+        if (!c) return;
+        const t = editor.getDoc().createTextNode('\u200b');
+        c.after(t);
+        editor.selection.setCursorLocation(t, 1);
+      }, true);
+      editor.on('input change undo redo ExecCommand ObjectResized SetContent TableModified', () => { if (!loading) hooks.change(); });
+      editor.on('NodeChange SelectionChange undo redo', () => hooks.state());
+      editor.on('click', (e: MouseEvent) => { const c = (e.target as Element).closest?.('.ph'); if (c) hooks.chip(c as HTMLElement); });
+      const files = async (list: File[]) => {
+        for (const f of list) {
+          try {
+            let p: Picture | null = await toPicture(f);
+            if (/\.svg$/i.test(f.name) || f.type === 'image/svg+xml') p = await hooks.svg(p);
+            if (p) insertPicture(p);
+          } catch { toast(S.badImage); }
+        }
+      };
+      editor.on('paste', (e: ClipboardEvent) => {
+        const imgs = [...(e.clipboardData?.files ?? [])].filter(isImage);
+        // Word and web pages put a picture of the text beside the text itself: prefer the text.
+        if (imgs.length && !e.clipboardData?.getData('text/html')) { e.preventDefault(); void files(imgs); }
+      });
+      editor.on('drop', (e: DragEvent) => {
+        const all = [...(e.dataTransfer?.files ?? [])];
+        if (!all.length) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const imgs = all.filter(isImage);
+        const range = editor.getDoc().caretRangeFromPoint(e.clientX, e.clientY);
+        if (range) editor.selection.setRng(range);
+        if (imgs.length) void files(imgs);
+        const rest = all.filter((f) => !isImage(f));
+        if (rest.length) document.dispatchEvent(new CustomEvent('import-files', { detail: rest }));
+      }, true);
+    },
+  });
+}
+
+function typedChip(): void {
+  const r: Range = ed.selection.getRng();
+  const t = r.startContainer;
+  if (t.nodeType !== 3 || !(t as Text).data.slice(0, r.startOffset).endsWith('}}')) return;
+  const text = t as Text;
+  const m = /\{\{\s*([^{}<>]+?)\s*\}\}$/.exec(text.data.slice(0, r.startOffset));
+  if (!m) return;
+  ed.undoManager.transact(() => {
+    const rest = text.splitText(r.startOffset);
+    text.data = text.data.slice(0, m.index);
+    const c = chip(m[1]!.replace(/\u00a0/g, ' '), ed.getDoc());
+    text.after(c);
+    if (!rest.data) rest.data = '\u200b';
+    ed.selection.setCursorLocation(rest, rest.data === '\u200b' ? 1 : 0);
+  });
+}
+
+export function setDoc(doc: TemplateDoc, font: string, size: string): void {
+  loading = true;
+  const d: Document = ed.getDoc();
+  let css = d.getElementById('template-css');
+  if (!css) { css = d.createElement('style'); css.id = 'template-css'; d.head.append(css); }
+  css.textContent = `body { font-family: ${font}; font-size: ${size}; }\n${doc.headStyles}`;
+  d.body.style.cssText = doc.bodyStyle;
+  ed.setContent(clean(doc.body), { format: 'raw' });
+  ed.undoManager.clear();
+  ed.undoManager.add();
+  ed.selection.setCursorLocation(d.body, 0);
+  d.defaultView?.scrollTo(0, 0);
+  baseline = content();
+  loading = false;
+  hookState();
+}
+const hookState = () => ed.nodeChanged();
+
+const content = (): string => ed.getContent().replace(/\u200b/g, '');
+
+/** The edited HTML, or null when the text is the same as when it was opened. */
+export function changedBody(): string | null {
+  if (content() === baseline) return null;
+  inlineFonts();
+  return content();
+}
+export const markSaved = () => { baseline = content(); };
+export const currentBody = () => { inlineFonts(); return content(); };
+export const sourceOf = () => content();
+export function setSource(html: string): void { ed.undoManager.transact(() => ed.setContent(clean(html), { format: 'raw' })); }
+
+/**
+ * Outlook ignores a font set on the whole message, so each paragraph and cell carries its own.
+ * The values come from what the editor shows.
+ */
+export function inlineFonts(): void {
+  const win: Window = ed.getWin();
+  const body: HTMLElement = ed.getBody();
+  const own = (el: HTMLElement | null, test: (e: HTMLElement) => boolean) => { for (let e = el; e && e !== body; e = e.parentElement) if (test(e)) return true; return false; };
+  for (const el of body.querySelectorAll<HTMLElement>('p,div,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre,center')) {
+    if (el.closest('[data-mce-bogus]')) continue;
+    const direct = [...el.childNodes].some((n) => (n.nodeType === 3 && /[^ \t\r\n]/.test((n as Text).data)) || (n.nodeType === 1 && /^(SPAN|A|B|STRONG|I|EM|U|S|STRIKE|SUB|SUP|BR|SMALL|BIG|CODE)$/.test(n.nodeName)));
+    if (!direct) continue;
+    const cs = win.getComputedStyle(el);
+    const set = (prop: string, value: string) => ed.dom.setStyle(el, prop, value);
+    if (!own(el, (e) => !!e.style.fontFamily || e.nodeName === 'FONT' && e.hasAttribute('face'))) set('font-family', cs.fontFamily.replace(/"/g, "'"));
+    if (!/^H\d$/.test(el.nodeName) && !own(el, (e) => !!e.style.fontSize || e.nodeName === 'FONT' && e.hasAttribute('size'))) set('font-size', `${Math.round(parseFloat(cs.fontSize) * 0.75 * 10) / 10}pt`);
+    if (cs.color !== 'rgb(0, 0, 0)' && !own(el, (e) => !!e.style.color || e.nodeName === 'FONT' && e.hasAttribute('color'))) set('color', cs.color);
+  }
+}
+
+export function insertPicture(p: Picture): void {
+  ed.focus();
+  ed.insertContent(`<img src="${p.src}" width="${p.width}" height="${p.height}" alt="">`);
+}
+export const selectedImage = (): HTMLImageElement | null => { const n = ed?.selection?.getNode(); return n?.nodeName === 'IMG' ? n : null; };
+export const change = (fn: () => void) => { ed.undoManager.transact(fn); ed.nodeChanged(); ed.dispatch('change'); };
+
+export function insertPlaceholder(text: string, replace?: HTMLElement): void {
+  if (replace?.isConnected) { change(() => { replace.dataset.ph = text; replace.textContent = label(text); replace.title = `{{${text}}}`; }); return; }
+  ed.focus();
+  ed.insertContent(`${chip(text, document).outerHTML}\u200b`);
+}
+
+export function currentTable(): { table: HTMLTableElement; cells: Set<HTMLTableCellElement> } | null {
+  if (!ed) return null;
+  const node: Element = ed.selection.getNode();
+  const table = node.closest?.('table') as HTMLTableElement | null;
+  if (!table || !ed.getBody().contains(table)) return null;
+  const marked = [...table.querySelectorAll<HTMLTableCellElement>('td[data-mce-selected],th[data-mce-selected]')].filter((c) => c.closest('table') === table);
+  const one = node.closest('td,th') as HTMLTableCellElement | null;
+  return { table, cells: new Set(marked.length ? marked : one ? [one] : [...table.rows].flatMap((r) => [...r.cells])) };
+}
+
+export function insertTable(rows: number, cols: number): void {
+  const w = Math.floor(600 / cols);
+  const cell = `<td style="width: ${w}px; border: 1px solid #999999; padding: 6px; vertical-align: top;" width="${w}"><br></td>`;
+  ed.focus();
+  ed.insertContent(`<table style="border-collapse: collapse; width: ${w * cols}px;" width="${w * cols}" cellspacing="0" cellpadding="0" border="0"><tbody>${`<tr>${cell.repeat(cols)}</tr>`.repeat(rows)}</tbody></table><p><br></p>`);
+}
+
+export const hasRemoteImages = (): boolean => /(?:src|background)\s*=\s*["']https?:|url\(\s*["']?https?:/i.test(ed.getContent());
+export function reloadRemote(): void { for (const i of ed.getBody().querySelectorAll('img') as NodeListOf<HTMLImageElement>) if (/^https?:/.test(i.src)) i.src = i.getAttribute('src')!; }

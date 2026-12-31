@@ -1,0 +1,137 @@
+/* Aetheros design tokens, reduced to what this app uses. */
+
+/* ─── Colour · dark (default) ─── */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces, from the page background up to raised controls */
+  --ae-bg: #060609;
+  --ae-surface: #0d0d12;
+  --ae-surface-2: #15151c;
+  --ae-surface-3: #1d1d26;
+
+  /* Hairlines */
+  --ae-line: rgba(255, 255, 255, 0.07);
+  --ae-line-2: rgba(255, 255, 255, 0.13);
+
+  /* Text */
+  --ae-text: #f7f5fa;
+  --ae-muted: rgba(247, 245, 250, 0.58);
+  --ae-faint: rgba(247, 245, 250, 0.3);
+
+  /* Brand */
+  --ae-fuchsia: #ff2bb0;
+  --ae-purple: #9b5cff;
+
+  /* Roles */
+  --ae-accent-soft: rgba(255, 43, 176, 0.14);
+  --ae-glass: rgba(10, 10, 14, 0.72);
+  --ae-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --ae-scrim: rgba(0, 0, 0, 0.45);
+
+  /* Toast action (toasts invert the theme, so the accent is the other theme's) */
+  --ae-toast-action: #e0068f;
+
+  /* Status */
+  --ae-success: #36d399;
+  --ae-warning: #ffc23d;
+  --ae-danger: #ff5c7a;
+}
+
+/* ─── Colour · light ─── */
+[data-theme='light'] {
+  color-scheme: light;
+  --ae-bg: #ffffff;
+  --ae-surface: #f8f7fa;
+  --ae-surface-2: #f0eef4;
+  --ae-surface-3: #e6e3ec;
+  --ae-line: rgba(12, 8, 24, 0.07);
+  --ae-line-2: rgba(12, 8, 24, 0.14);
+  --ae-text: #0b0a0e;
+  --ae-muted: rgba(11, 10, 14, 0.56);
+  --ae-faint: rgba(11, 10, 14, 0.3);
+  --ae-fuchsia: #e0068f;
+  --ae-purple: #6d28d9;
+  --ae-accent-soft: rgba(224, 6, 143, 0.1);
+  --ae-glass: rgba(255, 255, 255, 0.78);
+  --ae-shadow: 0 18px 50px -14px rgba(40, 10, 60, 0.28), 0 2px 8px rgba(40, 10, 60, 0.08);
+  --ae-scrim: rgba(20, 10, 30, 0.35);
+  --ae-toast-action: #ff6fcb;
+  --ae-success: #0f9f6e;
+  --ae-warning: #b7791f;
+  --ae-danger: #d6264a;
+}
+
+/* ─── Theme-derived roles ───
+   Declared on every themed scope so a light panel inside a dark page (or the reverse) resolves correctly. */
+:root,
+[data-theme] {
+  --ae-accent: var(--ae-fuchsia);
+  --ae-on-accent: #ffffff;
+  --ae-border: 1px solid var(--ae-line);
+  --ae-border-strong: 1px solid var(--ae-line-2);
+  --ae-gradient-mark: linear-gradient(170deg, var(--ae-fuchsia) 10%, var(--ae-purple) 95%);
+  --ae-gradient-progress: linear-gradient(90deg, var(--ae-purple), var(--ae-fuchsia));
+}
+
+:root {
+  /* ─── Brand constants (identical in both themes) ─── */
+  --ae-brand-fuchsia: #940074;
+  --ae-brand-purple: #3d1369;
+  --ae-brand-indigo: #13014e;
+  --ae-gradient-brand: linear-gradient(180deg, var(--ae-brand-fuchsia) 0%, var(--ae-brand-purple) 70%, var(--ae-brand-indigo) 100%);
+
+  /* ─── Typography ─── */
+  --ae-font-ui: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
+  --ae-font-display: 'Bebas Neue', 'Oswald Variable', Impact, sans-serif;
+  --ae-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+
+  /* UI type scale (rem, so it follows the interface size setting) */
+  --ae-text-2xs: 0.5625rem;  /* badges */
+  --ae-text-xs: 0.6875rem;   /* section titles, hints, tooltips, kbd */
+  --ae-text-sm: 0.75rem;     /* field labels, chips, footer, segmented */
+  --ae-text-base: 0.8125rem; /* body UI text, buttons, rows */
+  --ae-text-md: 0.875rem;    /* default body */
+  --ae-text-lg: 0.9375rem;   /* lead paragraphs in dialogs */
+  --ae-text-xl: 1.125rem;    /* numeric readouts */
+  --ae-display-sm: 1.75rem;  /* wordmark */
+  --ae-display-md: 1.875rem; /* dialog titles */
+  --ae-display-lg: 2.25rem;  /* hero dialog titles */
+
+  --ae-weight-regular: 400;
+  --ae-weight-medium: 500;
+  --ae-weight-semibold: 600;
+  --ae-weight-bold: 650;
+
+  --ae-tracking-label: 0.1em;   /* uppercase section titles */
+  --ae-tracking-display: 0.06em; /* Bebas wordmark */
+
+  /* ─── Spacing (4px grid) ─── */
+  --ae-space-1: 4px;
+  --ae-space-2: 8px;
+  --ae-space-3: 12px;
+  --ae-space-4: 16px;
+  --ae-space-5: 20px;
+  --ae-space-6: 24px;
+  --ae-space-8: 32px;
+  --ae-space-10: 40px;
+
+  /* ─── Sizes ─── */
+  --ae-touch: 44px;          /* minimum hit area for every control (tablet first) */
+  --ae-control-h: 38px;      /* text buttons, selects, inputs */
+  --ae-header-h: 72px;
+
+  /* ─── Geometry ─── */
+  --ae-radius: 0;            /* sharp corners everywhere */
+  --ae-radius-round: 50%;    /* status indicators only (dots, pulses) */
+
+  /* ─── Motion ─── */
+  --ae-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ae-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ae-dur-fast: 0.15s;
+  --ae-dur-base: 0.25s;
+  --ae-dur-slow: 0.4s;
+  --ae-dur-theme: 0.5s;
+  --ae-tip-delay: 0.35s;
+}
