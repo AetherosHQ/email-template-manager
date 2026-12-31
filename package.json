@@ -36,7 +36,7 @@
     "start": "npm run build && cd app && tauri dev",
     "check": "tsc",
     "test": "node scripts/test.mjs",
-    "test:rust": "cargo test --lib --manifest-path app/Cargo.toml",
+    "test:rust": "npm run build && cargo test --lib --manifest-path app/Cargo.toml",
     "test:app": "npm run build && cargo build --example serve --manifest-path app/Cargo.toml && node test/e2e/run.mjs",
     "pack:mac": "node scripts/build.mjs --release && cd app && tauri build --bundles app,dmg",
     "pack:win": "node scripts/build.mjs --release && cd app && tauri build --bundles nsis"

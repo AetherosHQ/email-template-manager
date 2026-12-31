@@ -21,7 +21,7 @@ jobs:
           key: windows-${{ hashFiles('app/Cargo.lock') }}
       - run: npm ci
       - run: npx tsc && npm test
-      - run: cargo test --lib --manifest-path app/Cargo.toml
+      - run: npm run test:rust
       - run: npm run pack:win
       - name: Every feature in the real app
         shell: bash
