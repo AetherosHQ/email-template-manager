@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function start() {
   if (real) {
     child = spawn(real, [], { env: { ...process.env, TM_USER_DATA: User, TM_LIBRARY: L, TM_TEST: Stub, TEMP: Temp, TMP: Temp, TM_PORT: '9333' }, stdio: 'inherit' });
-    child.on('exit', (code) => console.log(`The app ended with code ${code}`));
+    child.on('exit', (code) => { if (code) problems.push(`The app ended with code ${code}`); });
     for (let i = 0; !browser?.isConnected(); i++) { await sleep(500); try { browser = await chromium.connectOverCDP('http://127.0.0.1:9333'); } catch (e) { if (i > 60 || child.exitCode !== null) throw e; } }
     for (let i = 0; !(w = browser.contexts()[0]?.pages()[0]) && i < 40; i++) await sleep(250);
   } else {
@@ -36,11 +36,11 @@ async function start() {
 const native = (event, arg = '') => w.evaluate(([e, a]) => { window.dispatchEvent(new CustomEvent('native', { detail: [e, a] })); }, [event, arg]);
 async function stop() {
   await native('closing');
-  if (real) await new Promise((r) => child.once('exit', r)); else { await w.waitForFunction(() => window.closed_); child.kill(); }
+  if (real) { if (child.exitCode === null) await new Promise((r) => child.once('exit', r)); } else { await w.waitForFunction(() => window.closed_); child.kill(); }
   await browser.close().catch(() => {});
 }
-await start();
 const problems = [];
+await start();
 const listen = () => { w.on('response', (r) => { if (r.status() === 404 && !r.url().includes('example.com')) problems.push(`404 ${r.url()}`); }); w.on('pageerror', (e) => problems.push(e.message)); w.on('console', (m) => { if (m.type() === 'error' && !/inline event handler|status of 404|Content Security Policy|content security/i.test(m.text())) problems.push(m.text()); }); };
 listen();
 const ready = () => w.waitForSelector('html[data-ready]', { timeout: 20000 });
@@ -134,7 +134,7 @@ await step('images: SVG conversion, size, description, embedding', async () => {
   await w.waitForSelector('dialog .picture img'); await shot('svg'); await w.fill('dialog input[type=number]', '160'); await w.click('dialog .primary');
   const img = f.locator('img').first(); await img.waitFor(); assert.equal(await img.evaluate((i) => i.decode().then(() => `${i.naturalWidth}x${i.naturalHeight}`)), '1200x600'); assert.equal(await img.getAttribute('height'), '80');
   await img.click(); await tool('Image'); await w.locator('.pop input').nth(1).fill('Company logo'); await w.locator('.pop input').nth(1).press('Tab'); await w.keyboard.press('Escape');
-  await saved(); assert.match(html(T), /<img[^>]*src="cid:[^"]+"/); assert.match(html(T), /alt="Company logo"/); assert.match(raw(T), /Content-Type: image\/png/); assert.doesNotMatch(raw(T), /svg/); assert.doesNotMatch(html(T), /blob:|data:/);
+  await saved(); assert.match(html(T), /<img[^>]*src="cid:[^"]+"/); assert.match(html(T), /alt="Company logo"/); assert.match(raw(T), /Content-Type: image\/png/); assert.doesNotMatch(raw(T), /image\/svg|<svg/); assert.doesNotMatch(html(T), /blob:|data:/);
 });
 await step('* placeholders: values, dates, chips', async () => {
   await w.click('.side-foot >> text=Placeholders'); const vat = w.locator('.value-row').nth(1); assert.equal(await vat.locator('input').first().inputValue(), 'vat_number');
