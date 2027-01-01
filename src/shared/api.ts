@@ -6,6 +6,13 @@ export interface Api {
   search(query: string): Promise<string[]>;
   open(path: string): Promise<{ doc: TemplateDoc; mtime: number }>;
   save(path: string, edit: TemplateEdit, mtime: number): Promise<{ path: string; mtime: number; size: number }>;
+  /** Files opened from elsewhere, by their paths in the window. `save` keeps a draft of those, and `saveToFile` writes the file. */
+  openDialog(): Promise<string[]>;
+  /** The file a template was opened or imported from. */
+  fileOf(path: string): Promise<string | null>;
+  /** Write a template to that file, or to one the person chooses. Null when they choose none; `changed` when another app changed the file, and then nothing is written. */
+  saveToFile(path: string, replace: boolean): Promise<{ path: string; file: string; changed?: boolean } | null>;
+  closeOpened(path: string): Promise<void>;
   create(folder: string, name: string): Promise<string>;
   presets(): Promise<Preset[]>;
   /** Copy a template to the examples. Later edits to either do not touch the other. */
@@ -39,6 +46,7 @@ export interface Api {
   allowRemote(allow: boolean): Promise<void>;
   about(): Promise<{ version: string; licences: { name: string; version: string; licence: string }[] }>;
   ready(): Promise<void>;
+  title(name: string): Promise<void>;
   close(): Promise<void>;
 }
 export interface Imported { added: string[]; skipped: string[] }

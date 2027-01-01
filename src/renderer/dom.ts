@@ -17,6 +17,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return el;
 }
 
+import folderOpen from 'lucide-static/icons/folder-open.svg';
 import undo from 'lucide-static/icons/undo-2.svg';
 import redo from 'lucide-static/icons/redo-2.svg';
 import bold from 'lucide-static/icons/bold.svg';
@@ -39,6 +40,8 @@ import link from 'lucide-static/icons/link.svg';
 import image from 'lucide-static/icons/image.svg';
 import table from 'lucide-static/icons/table.svg';
 import borders from 'lucide-static/icons/grid-2x2.svg';
+import blocks from 'lucide-static/icons/blocks.svg';
+import pencil from 'lucide-static/icons/pencil.svg';
 import braces from 'lucide-static/icons/braces.svg';
 import code from 'lucide-static/icons/code.svg';
 import clear from 'lucide-static/icons/remove-formatting.svg';
@@ -59,7 +62,7 @@ import save from 'lucide-static/icons/save.svg';
 import copy from 'lucide-static/icons/copy.svg';
 import clip from 'lucide-static/icons/paperclip.svg';
 import down from 'lucide-static/icons/chevron-down.svg';
-const ICONS = { undo, redo, bold, italic, underline, strike, colour, highlight, fill, left, centre, right, justify, bullets, numbers, outdent, indent, spacing, link, image, table, borders, braces, code, clear, plus, folder, folderPlus, inbox, download, upload, eye, send, settings, x, search, trash, more, save, copy, clip, down };
+const ICONS = { folderOpen, blocks, pencil, undo, redo, bold, italic, underline, strike, colour, highlight, fill, left, centre, right, justify, bullets, numbers, outdent, indent, spacing, link, image, table, borders, braces, code, clear, plus, folder, folderPlus, inbox, download, upload, eye, send, settings, x, search, trash, more, save, copy, clip, down };
 export type IconName = keyof typeof ICONS;
 
 export function icon(name: IconName): HTMLElement {
@@ -125,6 +128,16 @@ export function confirm(message: string, detail: string, action: string): Promis
   return new Promise((done) => {
     let yes = false;
     const el = sheet(message, detail ? [h('p', { class: 'lead' }, detail)] : [], [button(S.cancel, () => el.close(), { kind: 'ghost' }), button(action, () => { yes = true; el.close(); }, { kind: 'primary' })], { onclose: () => done(yes), class: 'confirm' });
+  });
+}
+
+/** Ask what to do with edits that are not in their file yet. Null keeps everything as it is. */
+export function askSave(message: string, detail: string): Promise<'save' | 'drop' | null> {
+  return new Promise((done) => {
+    let answer: 'save' | 'drop' | null = null;
+    const pick = (a: typeof answer) => { answer = a; el.close(); };
+    const el = sheet(message, [h('p', { class: 'lead' }, detail)], [button(S.cancel, () => pick(null), { kind: 'ghost' }), button(S.dontSave, () => pick('drop')), button(S.saveToFile, () => pick('save'), { kind: 'primary' })], { onclose: () => done(answer), class: 'confirm' });
+    el.querySelector<HTMLElement>('.primary')!.focus();
   });
 }
 

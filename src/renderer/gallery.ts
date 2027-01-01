@@ -17,15 +17,15 @@ export interface GalleryHost {
 interface Entry { name: string; about: string; body?: string; styles?: string; start: Omit<Start, 'name'>; own?: Preset }
 
 /** The message itself, drawn small. Its own root keeps the styles of the window out. */
-function thumb(body: string, styles = ''): HTMLElement {
+export function thumb(body: string, styles = '', width = WIDTH): HTMLElement {
   const box = h('span', { class: 'thumb', 'aria-hidden': 'true' });
   const page = document.createElement('div');
   page.innerHTML = clean(body);
-  page.style.cssText = `all: initial; display: block; width: ${WIDTH - 40}px; padding: 20px; background: #fff; transform-origin: 0 0;`;
+  page.style.cssText = `all: initial; display: block; font: 11pt Arial, sans-serif; width: ${width - 40}px; padding: 20px; background: #fff; transform-origin: 0 0;`;
   const style = document.createElement('style');
   style.textContent = `${styles}\n.ph { background: #fde3f3; color: #a8036a; padding: 0 3px; white-space: nowrap; }`;
   box.attachShadow({ mode: 'open' }).append(style, page);
-  new ResizeObserver(() => { page.style.transform = `scale(${box.clientWidth / Math.max(WIDTH, page.scrollWidth)})`; }).observe(box);
+  new ResizeObserver(() => { const k = box.clientWidth / Math.max(width, page.scrollWidth); page.style.transform = `translateY(${width < WIDTH ? Math.max(0, (box.clientHeight - page.offsetHeight * k) / 2) : 0}px) scale(${k})`; }).observe(box);
   return box;
 }
 

@@ -1,19 +1,20 @@
 import { gallery, type Start } from './gallery';
 import './style.css';
-import type { LibraryTree, Settings, TemplateDoc, TemplateInfo } from '../shared/types';
+import type { LibraryTree, OpenFile, Settings, TemplateDoc, TemplateInfo } from '../shared/types';
 import { PLACEHOLDER } from '../shared/placeholders';
 import { api, mac, onNative } from './bridge';
 import { applyCode, codeFocused, codeOpen, codePane, codeSearch, codeUndo, refreshCode, toggleCode } from './code';
-import { button, confirm, contextMenu, dropped, fail, h, icon, iconButton, prompt, sheet, toast } from './dom';
+import { askSave, button, confirm, contextMenu, dropped, fail, h, icon, iconButton, prompt, sheet, toast } from './dom';
 import { change, changedBody, currentBody, ed, hasRemoteImages, insertPlaceholder, markSaved, setDoc, startEditor } from './editor';
-import { drawFrames, inspector, openInspector, refreshInspector } from './inspector';
+import { startComponents } from './components/panel';
+import { drawFrames, inspector, openComponents, openInspector, refreshInspector, watchMouse } from './inspector';
 import { buildToolbar, confirmSvg, insertImage, linkDialog, openMenu, refreshToolbar } from './toolbar';
 import { askValues, placeholderMenu, previewSheet, settingsSheet, valuesSheet } from './values';
 import { shrink } from './images';
 import { S } from './strings';
 
 let settings: Settings;
-let tree: LibraryTree = { root: '', folders: [], templates: [] };
+let tree: LibraryTree = { root: '', folders: [], templates: [], opened: [] };
 let folder: string | null = null; // null shows every template
 let query = '';
 let matches: Set<string> | null = null;
@@ -35,7 +36,7 @@ const folderList = h('nav', { class: 'folders', 'aria-label': S.folders });
 const list = h('div', { class: 'list-items', role: 'listbox', 'aria-label': S.allTemplates, 'aria-multiselectable': 'true' });
 const searchBox = h('input', { class: 'input', type: 'search', placeholder: S.search, 'aria-label': S.search });
 const status = h('span', { class: 'status' });
-const title = h('button', { type: 'button', class: 'doc-title', 'data-tip': S.rename, onclick: () => current && void rename(current.path) });
+const title = h('button', { type: 'button', class: 'doc-title', 'data-tip': S.rename, onclick: () => current && !isFile(current.path) && void rename(current.path) });
 const fields: Record<'to' | 'cc' | 'bcc' | 'subject', HTMLInputElement> = { to: addr('to'), cc: addr('cc'), bcc: addr('bcc'), subject: addr('subject') };
 const copies = h('div', { class: 'copies', hidden: true });
 const moreCopies = h('button', { type: 'button', class: 'mini', onclick: () => { copies.hidden = false; moreCopies.hidden = true; fields.cc.focus(); } }, `${S.cc} ${S.bcc}`);
@@ -76,10 +77,15 @@ function setView(code: boolean): void {
   toggleCode(code);
 }
 
-const toolbar = buildToolbar(() => settings, (c) => void saveSettings({ ...settings, colours: c }), (a) => showPlaceholders(a), openInspector);
+const toolbar = buildToolbar(() => settings, (c) => void saveSettings({ ...settings, colours: c }), (a) => showPlaceholders(a), openInspector, openComponents);
+const saveButton = button(S.saveToFile, () => void save(), { icon: 'save', kind: 'ghost', tip: S.chooseFile });
+saveButton.addEventListener('mouseenter', () => { if (current) void api.fileOf(current.path).then((f) => { saveButton.dataset.tip = f ? S.saveTo(f) : S.chooseFile; }); });
+const duplicateButton = button(S.duplicate, () => current && void duplicate(current.path), { icon: 'copy', kind: 'ghost' });
+const deleteButton = button(S.delete, () => current && void trash([current.path]), { icon: 'trash', kind: 'ghost' });
+const closeButton = button(S.close, () => current && void closeFile(current.path), { icon: 'x', kind: 'ghost' });
 const work = h('section', { class: 'work', hidden: true },
   h('div', { class: 'doc-head' }, title, status, h('div', { class: 'seg views', role: 'group', 'aria-label': S.view }, viewButton(false), viewButton(true)), h('div', { class: 'doc-actions' },
-    button(S.save, () => void save(), { icon: 'save', kind: 'ghost' }), button(S.duplicate, () => current && void duplicate(current.path), { icon: 'copy', kind: 'ghost' }), button(S.delete, () => current && void trash([current.path]), { icon: 'trash', kind: 'ghost' })), iconButton('more', S.more, (e) => void templateMenu(current ? [current.path] : [], e))),
+    saveButton, duplicateButton, deleteButton, closeButton), iconButton('more', S.more, (e) => void templateMenu(current ? [current.path] : [], e))),
   h('div', { class: 'fields' }, line(S.to, fields.to, moreCopies), copies, line(S.subject, fields.subject)),
   toolbar, notices, h('div', { class: 'desk' }, h('div', { class: 'panes' }, codePane, h('div', { class: 'canvas' }, target)), inspector), files);
 copies.append(line(S.cc, fields.cc), line(S.bcc, fields.bcc));
@@ -90,7 +96,7 @@ const previewButton = button(S.preview, () => void preview(), { icon: 'eye' });
 document.body.append(
   h('header', { class: `top ${mac ? 'darwin' : ''}`, 'data-tauri-drag-region': 'true' },
     h('button', { type: 'button', class: 'brand', 'aria-label': S.about, onclick: () => void about() }, h('span', { class: 'mark' }), h('span', { class: 'word' }, S.app)),
-    h('div', { class: 'actions', 'data-tauri-drag-region': 'true' }, button(S.newTemplate, () => void create(), { icon: 'plus' }), button(S.import, () => void importDialog(), { icon: 'download' }), button(S.export, () => void exportSheet(), { icon: 'upload' })),
+    h('div', { class: 'actions', 'data-tauri-drag-region': 'true' }, button(S.newTemplate, () => void create(), { icon: 'plus' }), button(S.openFile, () => void openDialog(), { icon: 'folderOpen' }), button(S.import, () => void importDialog(), { icon: 'download' }), button(S.export, () => void exportSheet(), { icon: 'upload' })),
     h('div', { class: 'actions right' }, previewButton, openButton)),
   h('main', {},
     h('aside', { class: 'side' }, h('div', { class: 'side-head' }, h('span', { class: 'cap' }, S.folders), iconButton('folderPlus', S.newFolder, () => void createFolder(folder ?? ''))), folderList,
@@ -101,6 +107,7 @@ document.body.append(
 /* ── Library ── */
 const shown = (): TemplateInfo[] => tree.templates.filter((t) => (matches ? matches.has(t.path) : folder === null || t.folder === folder));
 
+let titled = '';
 function draw(): void {
   const row = (path: string | null, name: string, depth: number, n: number) => {
     const el = h('button', { type: 'button', class: 'folder', 'data-tip': name, 'aria-label': name, style: `padding-left:${14 + depth * 16}px`, 'data-active': String(!matches && folder === path), draggable: path ? 'true' : undefined,
@@ -114,14 +121,20 @@ function draw(): void {
   folderList.replaceChildren(row(null, S.allTemplates, 0, tree.templates.length), ...tree.folders.map((f) => row(f, base(f), f.split('/').length - 1, tree.templates.filter((t) => inside(t.path, f)).length)));
   const items = shown();
   selected = new Set([...selected].filter((p) => items.some((t) => t.path === p)));
-  list.replaceChildren(...(items.length ? items.map(item) : [h('p', { class: 'note' }, matches ? S.noResults : S.noTemplates)]));
+  list.replaceChildren(...(tree.opened.length ? [h('div', { class: 'cap list-cap' }, S.openFiles), ...tree.opened.map(fileItem), h('div', { class: 'cap list-cap' }, S.addedFiles)] : []), ...(items.length ? items.map(item) : [h('p', { class: 'note' }, matches ? S.noResults : S.noTemplates)]));
   if (had === 'folder') folderList.querySelector<HTMLElement>('[data-active="true"]')?.focus();
   if (had === 'list') list.querySelector<HTMLElement>('[data-active="true"]')?.focus();
   const has = !!current;
   work.hidden = !has;
   empty.hidden = has;
   openButton.disabled = previewButton.disabled = !has;
-  if (current) title.textContent = titleOf(current.path);
+  const file = !!current && isFile(current.path);
+  duplicateButton.hidden = deleteButton.hidden = file;
+  closeButton.hidden = !file;
+  title.dataset.tip = file ? opened(current!.path)?.file ?? '' : S.rename;
+  const name = current ? titleOf(current.path) : '';
+  title.textContent = name;
+  if (name !== titled) { titled = name; void api.title(name).catch(() => {}); }
 }
 
 function item(t: TemplateInfo): HTMLElement {
@@ -168,12 +181,58 @@ async function refresh(): Promise<void> {
 async function outsideChange(): Promise<void> {
   await flush();
   await refresh();
-  if (!current) return;
+  if (!current || isFile(current.path)) return;
   const now = tree.templates.find((t) => t.path === current!.path);
   if (!now) { current = null; setView(false); draw(); } else if (now.mtime !== current.mtime && !dirty) await open(current.path, true);
 }
 
 function clearSearch(): void { query = searchBox.value = ''; matches = null; }
+
+/* ── Files opened from elsewhere: the person works on the file itself, and it changes only with Save ── */
+const isFile = (p: string) => p.startsWith('/');
+const opened = (p: string) => tree.opened.find((o) => o.path === p);
+async function received(path: string): Promise<void> {
+  document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close());
+  clearSearch();
+  if (!isFile(path)) folder = null;
+  await refresh();
+  await open(path);
+  list.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+const openDialog = () => api.openDialog().then((l) => (l.length ? received(l.at(-1)!) : undefined)).catch(fail);
+/** Write a template to its file, or to a new one. False when nothing was written. */
+async function saveFile(path: string): Promise<boolean> {
+  let r = await api.saveToFile(path, false);
+  if (r?.changed) {
+    if (!await confirm(S.changedOnDisk(fileName(r.file)), S.changedOnDiskDetail, S.replaceFile)) return false;
+    r = await api.saveToFile(path, true);
+  }
+  if (!r || r.changed) return false;
+  if (current?.path === path) current.path = r.path;
+  await refresh();
+  if (current?.path === r.path) showStatus(dirty ? 'unsaved' : 'saved');
+  toast(S.fileSaved(fileName(r.file)));
+  return true;
+}
+const fileName = (p: string) => p.slice(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
+async function closeFile(path: string): Promise<void> {
+  try {
+    await flush();
+    if (opened(path)?.unsaved) {
+      const answer = await askSave(S.saveFirst(base(path)), S.saveFirstDetail);
+      if (!answer || (answer === 'save' && !await saveFile(path))) return;
+    }
+    const open = !!current && isFile(current.path) && current.path.split('/')[1] === path.split('/')[1];
+    await api.closeOpened(path);
+    if (open) { current = null; setView(false); }
+    await refresh();
+  } catch (e) { fail(e); await refresh(); }
+}
+function fileItem(o: OpenFile): HTMLElement {
+  return h('div', { class: 'opened' }, h('button', { type: 'button', class: 'item', role: 'option', title: o.file, 'aria-selected': 'false', 'data-active': String(current?.path === o.path), 'data-unsaved': String(o.unsaved),
+    onclick: () => { selected.clear(); void open(o.path); }, oncontextmenu: (e: MouseEvent) => { e.preventDefault(); void templateMenu([o.path], e); } },
+    h('b', {}, o.name), h('span', {}, o.subject || S.noSubject), h('small', {}, S.inFolder(fileName(o.file.slice(0, -fileName(o.file).length - 1))))), iconButton('x', S.close, () => void closeFile(o.path)));
+}
 
 async function open(path: string, force = false): Promise<void> {
   if (!force && current?.path === path) return;
@@ -191,12 +250,12 @@ async function open(path: string, force = false): Promise<void> {
     setDoc(doc, settings.font, settings.fontSize);
     window.clearTimeout(timer);
     dirty = dirtyFields = false;
-    showStatus('');
+    showStatus(opened(path)?.unsaved ? 'draft' : '');
     files.replaceChildren(...doc.attachments.map((a) => h('span', { class: 'file' }, icon('clip'), a.filename)));
     notices.replaceChildren();
     if (!remote && hasRemoteImages()) notice(S.remote, S.remoteShow, () => void restart(path, true).catch(fail));
     refreshCode(true);
-    sizeNotice(tree.templates.find((t) => t.path === path)?.size ?? 0);
+    sizeNotice((tree.templates.find((t) => t.path === path) ?? opened(path))?.size ?? 0);
     draw();
     refreshToolbar();
   } catch (e) { fail(e); }
@@ -236,7 +295,7 @@ async function reduceImages(): Promise<void> {
 }
 
 /* ── Saving ── */
-function showStatus(state: '' | 'unsaved' | 'saved'): void { status.dataset.state = state; status.textContent = state ? S[state] : ''; }
+function showStatus(state: '' | 'unsaved' | 'saved' | 'draft'): void { status.dataset.state = state; status.textContent = state ? S[state] : ''; }
 function touch(): void {
   if (!current) return;
   dirty = true;
@@ -254,15 +313,17 @@ function flush(): Promise<void> {
     const at = current;
     const body = changedBody();
     dirty = false;
-    if (body === null && !dirtyFields) { showStatus(''); return; }
+    if (body === null && !dirtyFields) { showStatus(opened(at.path)?.unsaved ? 'draft' : ''); return; }
     const values = Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value])) as Record<'to' | 'cc' | 'bcc' | 'subject', string>;
     dirtyFields = false;
     try {
       const r = await api.save(at.path, { ...values, body: body ?? currentBody() }, at.mtime);
       at.mtime = r.mtime;
       if (r.path !== at.path) { at.path = r.path; toast(S.copyMade); }
-      if (!dirty) { markSaved(); showStatus('saved'); }
+      if (!dirty) { markSaved(); showStatus(isFile(at.path) ? 'draft' : 'saved'); }
       sizeNotice(r.size);
+      const o = opened(r.path);
+      if (o) { Object.assign(o, { subject: values.subject, size: r.size, unsaved: true }); draw(); return; }
       const t = tree.templates.find((x) => x.path === r.path);
       if (t) { Object.assign(t, { subject: values.subject, mtime: r.mtime, size: r.size }); draw(); } else await refresh();
     } catch (e) { dirty = dirtyFields = true; showStatus('unsaved'); fail(e); }
@@ -271,11 +332,10 @@ function flush(): Promise<void> {
   return job;
 }
 window.flushEdits = flush;
-/** Edits save by themselves; this writes them now and confirms it. */
+/** Every edit is kept in the app by itself. This writes the template to its file on the computer. */
 async function save(): Promise<void> {
   if (!current) return;
-  await flush();
-  if (!dirty) showStatus('saved');
+  try { await flush(); if (!dirty) await saveFile(current.path); } catch (e) { fail(e); }
 }
 
 /* ── Actions ── */
@@ -359,8 +419,9 @@ async function ask(paths: string[], action: string): Promise<Record<string, stri
 }
 
 function exportSheet(paths?: string[]): void {
-  const list2 = paths ?? (selected.size ? [...selected] : current && shown().some((t) => t.path === current!.path) ? [current.path] : [folder ?? '']);
-  const n = tree.templates.filter((t) => list2.some((p) => p === '' || inside(t.path, p))).length;
+  const list2 = paths ?? (selected.size ? [...selected] : current && (isFile(current.path) || shown().some((t) => t.path === current!.path)) ? [current.path] : [folder ?? '']);
+  const chosen = [...tree.templates.filter((t) => list2.some((p) => p === '' || inside(t.path, p))), ...tree.opened.filter((o) => list2.includes(o.path))];
+  const n = chosen.length;
   if (!n) { toast(S.nothingToExport); return; }
   const go = async (filled: boolean) => {
     el.close();
@@ -373,7 +434,7 @@ function exportSheet(paths?: string[]): void {
     } catch (e) { fail(e); }
   };
   const choice = (text: string, hint: string, filled: boolean) => h('button', { type: 'button', class: 'choice', onclick: () => void go(filled) }, h('b', {}, text), h('span', {}, hint));
-  const el = sheet(S.exportTitle, [h('p', { class: 'lead' }, n === 1 ? titleOf(tree.templates.find((t) => list2.some((p) => p === '' || inside(t.path, p)))!.path) : `${n} ${S.allTemplates.toLowerCase().replace('all ', '')}`), choice(S.exportKeep, S.exportKeepHint, false), choice(S.exportFill, S.exportFillHint, true)], []);
+  const el = sheet(S.exportTitle, [h('p', { class: 'lead' }, n === 1 ? titleOf(chosen[0]!.path) : `${n} ${S.allTemplates.toLowerCase().replace('all ', '')}`), choice(S.exportKeep, S.exportKeepHint, false), choice(S.exportFill, S.exportFillHint, true)], []);
 }
 
 async function openOutlook(): Promise<void> {
@@ -394,9 +455,11 @@ async function preview(): Promise<void> {
 async function templateMenu(paths: string[], e: MouseEvent): Promise<void> {
   if (!paths.length) return;
   const one = paths.length === 1;
+  const file = isFile(paths[0]!);
   const id = await contextMenu(e, [
-    ...(one ? [{ id: 'rename', label: S.rename }, { id: 'duplicate', label: S.duplicate }, { id: 'example', label: S.addExample }] : []), { id: 'export', label: `${S.export}…` },
-    ...(one ? [{ id: 'reveal', label: mac ? S.reveal : S.revealWin }] : []), null, { id: 'trash', label: S.trash }]);
+    ...(one && !file ? [{ id: 'rename', label: S.rename }, { id: 'duplicate', label: S.duplicate }] : []), ...(one ? [{ id: 'example', label: S.addExample }] : []), { id: 'export', label: `${S.export}…` },
+    ...(one ? [{ id: 'reveal', label: mac ? S.reveal : S.revealWin }] : []), null, file ? { id: 'close', label: S.close } : { id: 'trash', label: S.trash }]);
+  if (id === 'close') await closeFile(paths[0]!);
   if (id === 'rename') await rename(paths[0]!);
   if (id === 'duplicate') await duplicate(paths[0]!);
   if (id === 'example') try { await flush(); await api.addPreset(paths[0]!); toast(S.exampleAdded(titleOf(paths[0]!))); } catch (err) { fail(err); }
@@ -457,7 +520,7 @@ dropZone(list, '');
 list.addEventListener('drop', (e) => e.stopPropagation(), true);
 
 const commands: Record<string, () => unknown> = {
-  new: create, 'new-folder': () => createFolder(folder ?? ''), import: importDialog, export: () => exportSheet(), save, preview, outlook: openOutlook, settings: showSettings, values: showValues, about,
+  new: create, open: openDialog, 'new-folder': () => createFolder(folder ?? ''), import: importDialog, export: () => exportSheet(), save, preview, outlook: openOutlook, settings: showSettings, values: showValues, about,
   undo: () => (codeFocused() ? codeUndo(true) : document.activeElement?.matches('input,textarea') ? document.execCommand('undo') : current && ed.execCommand('Undo')), redo: () => (codeFocused() ? codeUndo(false) : document.activeElement?.matches('input,textarea') ? document.execCommand('redo') : current && ed.execCommand('Redo')),
   search: () => (codeOpen() ? codeSearch() : searchBox.focus()), placeholder: () => showPlaceholders(toolbar.querySelector('.labelled')!), image: () => current && insertImage(), link: () => current && linkDialog(), table: () => current && openMenu('table'), source: () => setView(!codeOpen()),
 };
@@ -467,13 +530,16 @@ void (async () => {
   theme();
   await startEditor(target, { change: () => { touch(); refreshInspector(); window.clearTimeout(codeTimer); codeTimer = window.setTimeout(refreshCode, 300); }, state: () => { refreshToolbar(); refreshInspector(); }, chip: editChip, svg: confirmSvg });
   ed.on('focus', () => { lastField = null; applyCode(); refreshCode(); });
+  watchMouse();
+  startComponents(() => settings.language);
   new ResizeObserver(drawFrames).observe(ed.getBody());
   ed.on('load ResizeWindow input', drawFrames);
   ed.on('mousedown', () => document.dispatchEvent(new MouseEvent('mousedown')));
   onNative((event, id) => {
     if (event === 'changed') return void outsideChange().catch(fail);
     if (event === 'closing') return void flush().finally(() => api.close());
-    if (id.startsWith('imported:')) { void refresh().then(() => open(id.slice(9))); return; }
+    if (id.startsWith('received:')) { void received(id.slice(9)).catch(fail); return; }
+    if (id === 'unreadable') { toast(S.unreadable); return; }
     if (document.querySelector('dialog[open]') && !['undo', 'redo'].includes(id)) return;
     void commands[id]?.();
   });

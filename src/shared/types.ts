@@ -37,7 +37,10 @@ export interface LibraryTree {
   root: string;
   folders: string[];
   templates: TemplateInfo[];
+  /** Files opened from outside the library. Their paths start with a slash. */
+  opened: OpenFile[];
 }
+export interface OpenFile { path: string; name: string; file: string; subject: string; size: number; unsaved: boolean }
 
 export interface CustomValue {
   name: string;

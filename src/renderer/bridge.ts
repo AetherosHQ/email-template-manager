@@ -25,6 +25,10 @@ export const api: Api = {
   search: (q) => native('search', q),
   open: (p) => native('open', p),
   save: (p, edit, mtime) => native('save', p, edit, mtime),
+  openDialog: () => native('openDialog'),
+  fileOf: (p) => native('fileOf', p),
+  saveToFile: (p, replace) => native('saveToFile', p, replace),
+  closeOpened: (p) => native('closeOpened', p),
   create: (folder, name) => native('create', folder, name),
   presets: async () => (await native<Preset[]>('presets')).sort((a, b) => byName(a.name, b.name)),
   addPreset: (p) => native('addPreset', p),
@@ -60,6 +64,7 @@ export const api: Api = {
   allowRemote: (allow) => native('allowRemote', allow),
   about: async () => ({ version: await native<string>('version'), licences: await fetch('licences.json').then((r) => r.json()) }),
   ready: () => native('ready'),
+  title: (name) => native('title', name),
   close: () => native('close'),
 };
 

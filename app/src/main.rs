@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 
 const NAME: &str = "Email Template Manager";
 
-struct Desktop { app: AppHandle, remote: AtomicBool, ready: AtomicBool, waiting: Mutex<Vec<PathBuf>>, watcher: Mutex<Option<notify::RecommendedWatcher>>, zoom: Mutex<f64> }
+struct Desktop { app: AppHandle, remote: AtomicBool, ready: AtomicBool, watcher: Mutex<Option<notify::RecommendedWatcher>>, zoom: Mutex<f64> }
 
 impl Desktop {
     fn window(&self) -> Option<WebviewWindow> { self.app.get_webview_window("main") }
@@ -23,14 +23,14 @@ impl Desktop {
 fn paths(list: Vec<tauri_plugin_dialog::FilePath>) -> Vec<PathBuf> { list.into_iter().filter_map(|f| f.into_path().ok()).collect() }
 
 impl Host for Desktop {
-    fn pick_files(&self) -> Option<Vec<PathBuf>> { if Self::test() { return Self::stub("files").map(|p| vec![p]); } self.app.dialog().file().set_title("Import templates").add_filter("Email templates", &["emltpl", "eml"]).blocking_pick_files().map(paths) }
+    fn pick_files(&self, title: &str) -> Option<Vec<PathBuf>> { if Self::test() { return Self::stub("files").map(|p| vec![p]); } self.app.dialog().file().set_title(title).add_filter("Email templates", &["emltpl", "eml"]).blocking_pick_files().map(paths) }
     fn pick_folder(&self, title: &str, start: Option<&Path>) -> Option<PathBuf> {
         if Self::test() { return Self::stub("folder"); }
         let mut d = self.app.dialog().file().set_title(title).set_can_create_directories(true);
         if let Some(s) = start { d = d.set_directory(s); }
         d.blocking_pick_folder()?.into_path().ok()
     }
-    fn save_file(&self, name: &str) -> Option<PathBuf> { if Self::test() { return Self::stub("folder").map(|p| p.join(name)); } let ext = name.rsplit('.').next().unwrap_or_default(); self.app.dialog().file().set_title(if ext == "emltpl" { "Export template" } else { "Save image" }).set_file_name(name).add_filter(if ext == "emltpl" { "Email template" } else { "Image" }, &[ext]).blocking_save_file()?.into_path().ok() }
+    fn save_file(&self, name: &str) -> Option<PathBuf> { if Self::test() { return Self::stub("folder").map(|p| p.join(name)); } let ext = name.rsplit('.').next().unwrap_or_default(); self.app.dialog().file().set_title(if ext == "emltpl" { "Save template" } else { "Save image" }).set_file_name(name).add_filter(if ext == "emltpl" { "Email template" } else { "Image" }, &[ext]).blocking_save_file()?.into_path().ok() }
     fn copy_image(&self, width: usize, height: usize, rgba: Vec<u8>) -> Result<()> { Ok(arboard::Clipboard::new()?.set_image(arboard::ImageData { width, height, bytes: rgba.into() })?) }
     fn trash(&self, path: &Path) -> Result<()> {
         #[allow(unused_mut)]
@@ -62,6 +62,7 @@ impl Host for Desktop {
         });
         *self.watcher.lock().unwrap() = w.ok().and_then(|mut w| w.watch(root, RecursiveMode::Recursive).ok().map(|_| w));
     }
+    fn title(&self, name: &str) { if let Some(w) = self.window() { let _ = w.set_title(&if name.is_empty() { NAME.into() } else { format!("{name} - {NAME}") }); } }
     fn close(&self) { self.app.exit(0); }
 }
 
@@ -72,23 +73,25 @@ fn core() -> &'static OnceLock<Core> { static CORE: OnceLock<Core> = OnceLock::n
 async fn api(app: AppHandle, method: String, args: Value) -> std::result::Result<Value, String> {
     let run = move || {
         let desktop = app.state::<Desktop>();
-        if method == "ready" { desktop.ready.store(true, Ordering::Relaxed); if let Some(w) = desktop.window() { let _ = w.show(); } import_waiting(&desktop); return Ok(Value::Null); }
+        if method == "ready" { desktop.ready.store(true, Ordering::Relaxed); if let Some(w) = desktop.window() { let _ = w.show(); } open_waiting(&desktop); return Ok(Value::Null); }
         core().get().ok_or("Starting")?.call(&*desktop, &method, args)
     };
     tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?.map_err(|e: etm::Error| e.to_string())
 }
 
-fn import_waiting(d: &Desktop) {
+/// Files opened with the app. macOS hands them over before the window exists, so they wait here until the page is ready.
+static WAITING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+fn open_waiting(d: &Desktop) {
     let Some(core) = core().get().filter(|_| d.ready.load(Ordering::Relaxed)) else { return };
-    let files: Vec<PathBuf> = std::mem::take(&mut *d.waiting.lock().unwrap());
+    let files: Vec<PathBuf> = std::mem::take(&mut *WAITING.lock().unwrap());
     if files.is_empty() { return; }
-    let done = core.library.lock().unwrap().import_paths(&files, "");
-    if let Some(p) = done.ok().and_then(|d| d.added.into_iter().next()) { d.tell("command", &format!("imported:{p}")); }
+    let mut library = core.library.lock().unwrap();
+    let last = files.iter().filter_map(|f| library.receive(f).inspect_err(|e| eprintln!("{}: {e}", f.display())).ok()).last();
+    d.tell("command", &last.map_or("unreadable".into(), |p| format!("received:{p}")));
 }
 fn receive(app: &AppHandle, files: impl IntoIterator<Item = PathBuf>) {
-    let Some(d) = app.try_state::<Desktop>() else { return };
-    d.waiting.lock().unwrap().extend(files.into_iter().filter(|p| { let n = p.to_string_lossy(); has_ext(&n, ".emltpl") || has_ext(&n, ".eml") }));
-    import_waiting(&d);
+    WAITING.lock().unwrap().extend(files.into_iter().filter(|p| { let n = p.to_string_lossy(); has_ext(&n, ".emltpl") || has_ext(&n, ".eml") }));
+    if let Some(d) = app.try_state::<Desktop>() { open_waiting(&d); }
 }
 
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -96,7 +99,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |label: &str, id: &str, keys: &str| MenuItem::with_id(app, id, label, true, Some(keys).filter(|k| !k.is_empty()));
     let line = || PredefinedMenuItem::separator(app);
     let file = Submenu::with_items(app, "File", true, &[
-        &item("New template", "new", "CmdOrCtrl+N")?, &item("New folder", "new-folder", "CmdOrCtrl+Shift+N")?, &item("Save", "save", "CmdOrCtrl+S")?, &line()?,
+        &item("New template", "new", "CmdOrCtrl+N")?, &item("New folder", "new-folder", "CmdOrCtrl+Shift+N")?, &item("Open…", "open", "CmdOrCtrl+O")?, &item("Save to File", "save", "CmdOrCtrl+S")?, &line()?,
         &item("Import…", "import", "CmdOrCtrl+Shift+I")?, &item("Export…", "export", "CmdOrCtrl+Shift+E")?, &line()?,
         &item("Preview", "preview", "CmdOrCtrl+P")?, &item("Open in Outlook", "outlook", "CmdOrCtrl+Enter")?, &line()?])?;
     if mac { file.append(&PredefinedMenuItem::close_window(app, None)?)?; } else { file.append(&item("Settings…", "settings", "Ctrl+,")?)?; file.append(&item("Exit", "quit", "")?)?; }
@@ -131,7 +134,7 @@ fn setup(app: &AppHandle) -> Result<()> {
     let data = match env("TM_USER_DATA") { Some(d) => d, None => app.path().app_data_dir()?.with_file_name(NAME) };
     let library = match env("TM_LIBRARY") { Some(d) => d, None => app.path().document_dir()?.join("Outlook Templates") };
     let core = core().get_or_init(|| Core::new(&data, library, &std::env::temp_dir()).expect("the settings folder can be written"));
-    app.manage(Desktop { app: app.clone(), remote: false.into(), ready: false.into(), waiting: Mutex::default(), watcher: Mutex::default(), zoom: Mutex::new(1.0) });
+    app.manage(Desktop { app: app.clone(), remote: false.into(), ready: false.into(), watcher: Mutex::default(), zoom: Mutex::new(1.0) });
     receive(app, std::env::args_os().skip(1).map(PathBuf::from));
     let handle = app.clone();
     let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into())).title(NAME).inner_size(1360.0, 860.0).min_inner_size(980.0, 600.0).visible(false)

@@ -4,7 +4,7 @@
 import { chromium, webkit } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -232,7 +232,7 @@ await step('rename, duplicate, drag to folder, delete, undo', async () => {
   await w.click('.folder:has-text("Pack")', { button: 'right' }); await menuPick('Move to Trash'); await w.click('dialog.confirm .primary'); await sleep(500); assert.ok(!existsSync(path.join(L, 'Pack')));
 });
 await step('save, duplicate and delete on the open template', async () => {
-  await w.click('.folder >> nth=0'); await w.click('.item:has-text("Pasqua")'); await w.waitForSelector('.doc-title:has-text("Pasqua")'); await caretEnd(); await w.keyboard.type(' quick'); await w.click('.doc-actions >> text=Save'); await w.waitForSelector('.status[data-state="saved"]', { timeout: 700 }); assert.match(html('Invoices/Pasqua.emltpl'), /quick/);
+  await w.click('.folder >> nth=0'); await w.click('.item:has-text("Pasqua")'); await w.waitForSelector('.doc-title:has-text("Pasqua")'); await caretEnd(); await w.keyboard.type(' quick'); await w.waitForSelector('.status[data-state="saved"]'); assert.match(html('Invoices/Pasqua.emltpl'), /quick/);
   await w.click('.doc-actions >> text=Duplicate'); await w.waitForSelector('.doc-title:has-text("Pasqua copy")'); assert.match(html('Invoices/Pasqua copy.emltpl'), /quick/); await shot('actions');
   await w.click('.doc-actions >> text=Delete'); await w.waitForSelector('.toast >> text=Undo'); assert.ok(!existsSync(path.join(L, 'Invoices/Pasqua copy.emltpl'))); assert.ok(await w.isVisible('.blank'));
   await w.click('.toast >> text=Undo'); await w.waitForSelector('.doc-title:has-text("Pasqua copy")');
@@ -268,6 +268,37 @@ await step('own examples: add, start from, remove, restore', async () => {
   await w.keyboard.press('Escape'); await w.waitForSelector('.gallery', { state: 'detached' }); await gallery(); assert.equal(await w.locator('.example').count(), 10); assert.ok(existsSync(path.join(L, 'My news.emltpl')));
   await w.click('.gallery-head .btn:has-text("Restore")'); await card('Welcome').waitFor(); assert.equal(await w.locator('.example').count(), 12); assert.equal(await w.locator('.gallery-head .btn:has-text("Restore")').isVisible(), false);
   await w.keyboard.press('Escape'); await w.click('.item:has-text("Invoice sent")'); await w.waitForSelector('.doc-title:has-text("Invoice sent")');
+});
+await step('open a file: the original changes only with Save to File', async () => {
+  const out = path.join(root, 'Desk'); mkdirSync(out); const file = path.join(out, 'Offer.emltpl'), now = () => readFileSync(file, 'utf8');
+  writeFileSync(file, 'Subject: An offer\r\nX-Priority: 1\r\nContent-Type: text/html\r\n\r\n<p>Good morning</p>'); await stub({ files: file, folder: out });
+  await w.click('.actions >> text="Open"'); await w.waitForSelector('.doc-title:has-text("Offer")'); await w.waitForSelector('.opened .item[data-active="true"]'); assert.ok(!existsSync(path.join(L, 'Offer.emltpl')));
+  assert.equal(await w.isVisible('.doc-actions >> text=Delete'), false); const first = now(); await caretEnd(); await w.keyboard.type(' all'); await w.waitForSelector('.status[data-state="draft"]'); assert.equal(now(), first); await shot('opened');
+  await w.click('.item:has-text("Invoice sent")'); await w.waitForSelector('.doc-title:has-text("Invoice sent")'); await w.click('.opened .item'); await w.waitForSelector('.status[data-state="draft"]'); assert.match(await body().innerText(), /Good morning all/);
+  await w.click('.doc-actions >> text=Save to File'); await w.waitForSelector('.status[data-state="saved"]'); assert.match(qp(now()), /Good morning all/); assert.match(now(), /X-Priority: 1/);
+  await caretEnd(); await w.keyboard.type(' of you'); await w.waitForSelector('.status[data-state="draft"]'); writeFileSync(file, first); utimesSync(file, 1e9, 1e9);
+  await native('command', 'save'); await w.waitForSelector('dialog.confirm:has-text("Another app")'); await shot('changed'); await w.click('dialog.confirm >> text=Cancel'); assert.equal(now(), first);
+  await native('command', 'save'); await w.click('dialog.confirm .primary'); await w.waitForSelector('.status[data-state="saved"]'); assert.match(qp(now()), /all of you/);
+  const kept = now(); await caretEnd(); await w.keyboard.type(' dropped'); await w.click('.doc-actions >> text=Close'); await w.waitForSelector('dialog.confirm:has-text("Save the changes")'); await shot('close'); await w.click('dialog.confirm >> text=Don’t save'); await w.waitForSelector('.opened', { state: 'detached' }); assert.equal(now(), kept); assert.ok(await w.isVisible('.blank'));
+});
+await step('save to file: imported and new templates', async () => {
+  const out = path.join(root, 'Desk'), file = path.join(out, 'Offer.emltpl'), before = readFileSync(file, 'utf8'); await stub({ files: file, folder: out });
+  await w.click('.folder >> nth=0'); await w.click('.actions >> text=Import'); await w.waitForSelector('.toast:has-text("1 template imported")'); await w.waitForSelector('.doc-title:has-text("Offer")'); await caretEnd(); await w.keyboard.type(' imported'); await w.waitForSelector('.status[data-state="saved"]');
+  assert.match(html('Offer.emltpl'), /imported/); assert.equal(readFileSync(file, 'utf8'), before); await w.click('.doc-actions >> text=Save to File'); await w.waitForSelector('.toast:has-text("Saved to Offer.emltpl")'); assert.equal(readFileSync(file, 'utf8'), raw('Offer.emltpl'));
+  await w.click('.item:has-text("Quote")'); await w.waitForSelector('.doc-title:has-text("Quote")'); await w.click('.doc-actions >> text=Save to File'); await w.waitForSelector('.toast:has-text("Saved to Quote.emltpl")'); assert.equal(readFileSync(path.join(out, 'Quote.emltpl'), 'utf8'), raw('Quote.emltpl'));
+});
+await step('components: search, add, drag, edit the data, and one selection at a time', async () => {
+  const part = (n) => w.locator('.part', { has: w.locator(`xpath=span[last()][text()="${n}"]`) }), all = async () => w.evaluate(() => window.hugerte.activeEditor.getBody().querySelectorAll('[data-mce-selected]:is(table,img)').length);
+  await w.click('.folder >> nth=0'); await w.click('.actions >> text=New template'); await w.fill('.gallery .input', 'Parts'); await w.keyboard.press('Enter'); await w.waitForSelector('.doc-title:has-text("Parts")');
+  await w.click('.toolbar >> text=Components'); await sleep(300); assert.equal(await w.locator('.part').count(), 35); await shot('components'); await w.fill('[aria-label="Search components"]', 'timetable'); assert.equal(await w.locator('.part:visible').count(), 1); await w.fill('[aria-label="Search components"]', '');
+  await part('Quote').click(); await part('Two pictures').click(); await sleep(150); assert.equal(await f.locator('body > table').count(), 2);
+  await part('Calendar').click(); await w.selectOption('dialog [aria-label="Month"]', '2'); await w.fill('dialog [aria-label="Year"]', '2028'); await w.fill('dialog [aria-label="Marked days"]', '28-29'); await w.click('dialog .primary'); await sleep(150);
+  assert.equal(await f.locator('table[data-component="calendar"] td[bgcolor="#333333"]').count(), 2); assert.match(await f.locator('table[data-component="calendar"]').innerText(), /2028/);
+  await part('Gantt').click(); await w.fill('dialog [aria-label="Task"] >> nth=0', 'Study <b>'); await w.keyboard.press('Enter'); await sleep(200); await f.locator('table[data-component="gantt"] td:has-text("Study <b>")').first().click(); await sleep(150);
+  assert.equal(await w.locator('.tabs [aria-selected="true"]').innerText(), 'Format'); await w.click('.inspector >> text=Edit gantt'); assert.equal(await w.inputValue('dialog [aria-label="Task"] >> nth=0'), 'Study <b>'); await w.fill('dialog [aria-label="Task"] >> nth=0', 'Survey'); await w.click('dialog .primary'); await sleep(200); assert.equal(await f.locator('table[data-component="gantt"]').count(), 1); await shot('gantt');
+  await f.locator('img').first().click(); await sleep(200); assert.equal(await all(), 1); assert.equal(await f.locator('img[data-mce-selected]').count(), 1);
+  if (!real) { await w.click('.tabs >> text=Components'); await part('Divider').dragTo(f.locator('body > table').first(), { targetPosition: { x: 40, y: 3 } }); await sleep(200); assert.equal(await f.locator('body > table').first().innerText().then((t) => t.trim()), ''); }
+  await saved(); const h = html('Parts.emltpl'); assert.match(h, /Survey/); assert.match(h, /data-component="calendar"/); assert.match(raw('Parts.emltpl'), /cid:/); await w.click('.item:has-text("Invoice sent")'); await w.waitForSelector('.doc-title:has-text("Invoice sent")');
 });
 await step('settings and dark theme', async () => { await w.click('.side-foot .btn:has-text("Settings")'); await w.selectOption('dialog select >> nth=0', 'dark'); await shot('settings'); await w.keyboard.press('Escape'); await w.click('.item:has-text("Invoice sent")'); await w.waitForTimeout(300); assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark'); await shot('dark'); await w.click('.brand'); await w.waitForSelector('dialog.about'); await shot('about'); await w.keyboard.press('Escape'); });
 await step('* edits made just before closing are kept', async () => {

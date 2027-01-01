@@ -6,6 +6,8 @@ Create, edit and organise Outlook email templates (`.emltpl`), fill in dates and
 
 ![The examples to start a new template from](docs/gallery.png)
 
+![The components sidebar, with a gantt in the message](docs/components.png)
+
 ![The HTML view, with code beside the message](docs/html-view.png)
 
 It is written in Rust with [Tauri](https://tauri.app) and uses the browser engine already in macOS and Windows, so the app takes a few megabytes. The Mac version needs macOS 13 or later on Apple silicon. The Windows version needs Windows 10 or 11.
@@ -13,12 +15,14 @@ It is written in Rust with [Tauri](https://tauri.app) and uses the browser engin
 ## Features
 
 - Folders of templates, with search, drag and drop, duplicate, delete and undo
-- Changes save as you type
+- Changes save in the app as you type
+- Open works on a file anywhere on the computer, and Import brings a copy into the library. In both cases the original file changes only when you press Save to File
 - Editor for fonts, colours, lists, links, tables, borders on each side of a cell, and images
 - SVG import, converted to PNG so every recipient sees the picture
 - Placeholders such as `{{vat_number}}`, `{{today}}` or `{{today+30:d MMMM yyyy:it}}`
 - Ten example templates to start from, among them an invoice, a newsletter and an event invitation. Add your own templates to them, and remove the ones you do not need
 - Click a table or an image to select it: a sidebar sets its size, position, spacing, borders and colours, and replaces, downloads or copies images
+- 35 components to click or drag into a message: headers, columns, steps, figures, price tables, a gantt, a calendar, charts and more, in a colour you choose. They use tables that Outlook draws correctly
 - HTML view: indented code beside the message, and each side follows the other
 - Import and export of single templates or whole folders
 - Light and dark themes

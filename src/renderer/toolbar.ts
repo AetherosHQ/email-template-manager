@@ -43,6 +43,14 @@ export function colourPanel(pick: (c: string) => void, start = '#e0068f'): HTMLE
     h('div', { class: 'row' }, button(S.noColour, () => pick(''), { kind: 'ghost' }), button(S.saveColour, () => { if (valid() && !settings().colours.includes(code.value.toLowerCase())) { saveColours([...settings().colours, code.value.toLowerCase()]); mine(); } }, { kind: 'ghost' })));
 }
 
+/** A field that shows a colour and opens the panel. */
+export function colour(label: string, value: string, fn: (c: string) => void): HTMLElement {
+  const clear = !value || /^rgba\(.*, 0\)$|^transparent$/.test(value);
+  const b = h('button', { type: 'button', class: 'input colour', 'aria-label': label, onclick: () => { popover(b, [colourPanel((c) => { closePopover(); fn(c); }, clear ? undefined : hex(value))]); } },
+    h('i', { style: clear ? '' : `background:${value}` }), clear ? S.none : hex(value));
+  return b;
+}
+
 export const exec = (cmd: string, value?: unknown) => { ed.focus(); ed.execCommand(cmd, false, value); };
 
 function command(name: IconName, tip: string, cmd: string, state?: string): HTMLButtonElement {
@@ -131,7 +139,7 @@ async function fonts(): Promise<string[]> {
   return installed;
 }
 
-export function buildToolbar(get: () => Settings, save: (c: string[]) => void, placeholder: (anchor: HTMLElement) => void, openInspector: () => void): HTMLElement {
+export function buildToolbar(get: () => Settings, save: (c: string[]) => void, placeholder: (anchor: HTMLElement) => void, openInspector: () => void, components: () => void): HTMLElement {
   inspect = openInspector;
   settings = get;
   saveColours = save;
@@ -156,6 +164,9 @@ export function buildToolbar(get: () => Settings, save: (c: string[]) => void, p
   const ph = iconButton('braces', S.placeholder, () => placeholder(ph));
   ph.append(S.placeholder);
   ph.classList.add('labelled');
+  const parts = iconButton('blocks', S.components, () => components());
+  parts.append(S.components);
+  parts.classList.add('labelled');
   const sep = () => h('span', { class: 'sep' });
   const bar = h('div', { class: 'toolbar', role: 'toolbar' },
     iconButton('undo', S.undo, () => exec('Undo')), iconButton('redo', S.redo, () => exec('Redo')), sep(), font, size, sep(),
@@ -166,7 +177,7 @@ export function buildToolbar(get: () => Settings, save: (c: string[]) => void, p
     command('left', S.alignLeft, 'JustifyLeft', 'JustifyLeft'), command('centre', S.alignCentre, 'JustifyCenter', 'JustifyCenter'), command('right', S.alignRight, 'JustifyRight', 'JustifyRight'), command('justify', S.justify, 'JustifyFull', 'JustifyFull'),
     menuButton('spacing', S.spacing, () => ['1', '1.15', '1.3', '1.5', '2'].map((v) => h('button', { type: 'button', class: 'line', onclick: () => { closePopover(); exec('LineHeight', v); } }, v)), 'list narrow'),
     command('bullets', S.bullets, 'InsertUnorderedList', 'InsertUnorderedList'), command('numbers', S.numbers, 'InsertOrderedList', 'InsertOrderedList'), command('outdent', S.outdent, 'Outdent'), command('indent', S.indent, 'Indent'), sep(),
-    iconButton('link', S.link, linkDialog), iconButton('image', S.insertImage, () => insertImage()), menuButton('table', S.table, tablePanel, 'form'), iconButton('borders', S.inspector, () => inspect()), ph, sep(),
+    iconButton('link', S.link, linkDialog), iconButton('image', S.insertImage, () => insertImage()), menuButton('table', S.table, tablePanel, 'form'), iconButton('borders', S.inspector, () => inspect()), ph, parts, sep(),
     command('clear', S.clear, 'RemoveFormat'));
   return bar;
 }

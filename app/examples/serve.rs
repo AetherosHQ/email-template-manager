@@ -9,7 +9,7 @@ use tiny_http::{Header, Response, Server};
 struct Stub(Mutex<(Value, bool)>);
 impl Stub { fn path(&self, k: &str) -> Option<PathBuf> { self.0.lock().unwrap().0[k].as_str().map(PathBuf::from) } }
 impl Host for Stub {
-    fn pick_files(&self) -> Option<Vec<PathBuf>> { self.path("files").map(|p| vec![p]) }
+    fn pick_files(&self, _: &str) -> Option<Vec<PathBuf>> { self.path("files").map(|p| vec![p]) }
     fn pick_folder(&self, _: &str, _: Option<&Path>) -> Option<PathBuf> { self.path("folder") }
     fn save_file(&self, name: &str) -> Option<PathBuf> { self.path("folder").map(|p| p.join(name)) }
     fn copy_image(&self, width: usize, height: usize, rgba: Vec<u8>) -> Result<()> { if rgba.len() == width * height * 4 { Ok(()) } else { Err("size".into()) } }
@@ -19,6 +19,7 @@ impl Host for Stub {
     fn reveal(&self, _: &Path) {}
     fn allow_remote(&self, allow: bool) { self.0.lock().unwrap().1 = allow; }
     fn library_changed(&self, _: &Path) {}
+    fn title(&self, _: &str) {}
     fn close(&self) {}
 }
 

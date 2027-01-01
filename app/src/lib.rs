@@ -14,7 +14,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// What only the desktop app can do: system dialogs, opening files, the window itself.
 pub trait Host: Send + Sync {
-    fn pick_files(&self) -> Option<Vec<PathBuf>>;
+    fn pick_files(&self, title: &str) -> Option<Vec<PathBuf>>;
     fn pick_folder(&self, title: &str, start: Option<&Path>) -> Option<PathBuf>;
     fn copy_image(&self, width: usize, height: usize, rgba: Vec<u8>) -> Result<()>;
     fn save_file(&self, name: &str) -> Option<PathBuf>;
@@ -25,6 +25,8 @@ pub trait Host: Send + Sync {
     fn reveal(&self, path: &Path);
     fn allow_remote(&self, allow: bool);
     fn library_changed(&self, root: &Path);
+    /// The name of the open template, for the title of the window.
+    fn title(&self, name: &str);
     fn close(&self);
 }
 
@@ -50,7 +52,7 @@ impl Core {
         fs::create_dir_all(&outbox)?;
         let root = PathBuf::from(settings["library"].as_str().unwrap_or_default());
         let _ = fs::create_dir_all(&root);
-        Ok(Core { library: Mutex::new(Library::new(root)), presets: Mutex::new(Library::new(data.join("Examples"))), settings: Mutex::new(settings), file, outbox, trashed: Mutex::new(None) })
+        Ok(Core { library: Mutex::new(Library::new(root).keeping(&data.join("files.json"))), presets: Mutex::new(Library::new(data.join("Examples"))), settings: Mutex::new(settings), file, outbox, trashed: Mutex::new(None) })
     }
     pub fn root(&self) -> PathBuf { self.library.lock().unwrap().root.clone() }
     fn store(&self, s: &Value) -> Result<()> { library::write(&self.file, &serde_json::to_vec_pretty(s)?)?; Ok(()) }
@@ -63,8 +65,23 @@ impl Core {
         Ok(match method {
             "tree" => json!(lib().tree()?),
             "search" => json!(lib().search(text(0)?)),
+            // Paths with a slash in front are files opened from elsewhere. Saving those keeps a draft, and "saveToFile" writes the file.
+            "open" if text(0)?.starts_with('/') => json!(lib().open_outside(text(0)?)?),
             "open" => json!(lib().open(text(0)?)?),
+            "save" if text(0)?.starts_with('/') => json!(lib().draft(text(0)?, &arg(&args, 1)?)?),
             "save" => json!(lib().save(text(0)?, &arg(&args, 1)?, arg(&args, 2)?)?),
+            "openDialog" => match host.pick_files("Open") { Some(files) => { let mut lib = lib(); json!(files.iter().map(|f| lib.receive(f)).collect::<Result<Vec<_>>>()?) } None => json!([]) },
+            "fileOf" => json!(lib().file_of(text(0)?)),
+            // The file a template was opened or imported from. Without one, the person chooses where to save.
+            "saveToFile" => {
+                let (path, saved) = (text(0)?, lib().save_to_file(text(0)?, arg(&args, 1)?)?);
+                match saved {
+                    library::ToFile::Saved(f) => json!({ "path": path, "file": f }),
+                    library::ToFile::Changed(f) => json!({ "path": path, "file": f, "changed": true }),
+                    library::ToFile::Missing => match host.save_file(base_name(path)) { Some(f) => json!({ "path": lib().save_as(path, &f)?, "file": f }), None => Value::Null },
+                }
+            }
+            "closeOpened" => { lib().close_opened(text(0)?)?; Value::Null }
             "create" => json!(lib().create(text(0)?, text(1)?)?),
             // The examples a person adds are templates in a folder beside the settings.
             "presets" => {
@@ -99,11 +116,11 @@ impl Core {
                 }
                 None => Value::Null,
             },
-            "importDialog" => match host.pick_files() { Some(files) => json!(lib().import_paths(&files, text(0)?)?), None => Value::Null },
+            "importDialog" => match host.pick_files("Import templates") { Some(files) => json!(lib().import_paths(&files, text(0)?)?), None => Value::Null },
             // Dropped files arrive as [path inside the drop, base64].
             "importData" => {
                 let list: Vec<(String, String)> = arg(&args, 0)?;
-                let files = list.into_iter().map(|(p, d)| Ok((p, base64::engine::general_purpose::STANDARD.decode(d)?))).collect::<Result<Vec<_>>>()?;
+                let files = list.into_iter().map(|(p, d)| Ok((p, base64::engine::general_purpose::STANDARD.decode(d)?, None))).collect::<Result<Vec<_>>>()?;
                 json!(lib().import(files, text(1)?)?)
             }
             "read" => {
@@ -144,7 +161,7 @@ impl Core {
                 }
                 json!({ "count": list.len() })
             }
-            "reveal" => { let full = lib().abs(text(0)?)?; host.reveal(&full); Value::Null }
+            "reveal" => { let full = lib().place(text(0)?)?; host.reveal(&full); Value::Null }
             "settings" => self.settings.lock().unwrap().clone(),
             "saveSettings" => {
                 let mut s = args[0].clone();
@@ -162,7 +179,7 @@ impl Core {
                 s["library"] = json!(dir);
                 self.store(&s)?;
                 *now = s.clone();
-                *lib() = Library::new(&dir);
+                lib().switch(&dir);
                 host.library_changed(&dir);
                 s
             }
@@ -189,6 +206,7 @@ impl Core {
             "allowRemote" => { host.allow_remote(arg(&args, 0)?); Value::Null }
             "link" => { let url = text(0)?; let l = url.to_lowercase(); if ["https://", "http://", "mailto:"].iter().any(|s| l.starts_with(s)) { host.open_url(url); } Value::Null }
             "version" => json!(env!("CARGO_PKG_VERSION")),
+            "title" => { host.title(text(0)?); Value::Null }
             "close" => { host.close(); Value::Null }
             _ => return Err("Not allowed".into()),
         })

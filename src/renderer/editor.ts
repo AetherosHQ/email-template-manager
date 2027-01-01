@@ -20,6 +20,7 @@ const PAGE = `
   td[data-mce-selected]::after, th[data-mce-selected]::after { background-color: rgba(224,6,143,.12) !important; border-color: rgba(224,6,143,.5) !important; }
   hr[data-mce-selected] { outline: 2px solid #e0068f !important; } img[data-mce-selected], table[data-mce-selected] { outline: none !important; }
   html > .frame { position: absolute; display: none; pointer-events: none; z-index: 9; box-sizing: border-box; outline: 2px solid #e0068f; } html > .frame.part { outline: 1px dashed #e0068f; background: rgba(224,6,143,.09); }
+  html > .drop-line { position: absolute; display: none; height: 3px; background: #e0068f; pointer-events: none; z-index: 10; }
   .mce-content-body div.mce-resizehandle { background: #e0068f !important; border-color: #fff !important; }`;
 
 /** The format and language stay in the tooltip, so labels keep short. */
@@ -239,6 +240,55 @@ export function picked(): Picked {
   return { image: selectedImage(), table, tables, cells: new Set(marked.length ? marked : one && one.closest('table') === table ? [one] : [...table.rows].flatMap((r) => [...r.cells])) };
 }
 export function selectElement(el: HTMLElement): void { ed.focus(); ed.getBody().querySelectorAll('td[data-mce-selected],th[data-mce-selected]').forEach((c: Element) => c.removeAttribute('data-mce-selected')); ed.selection.select(el); ed.nodeChanged(); }
+
+/** A place for a new block: beside `near`, inside `box`. */
+export interface Spot { box: HTMLElement; near: HTMLElement | null; before: boolean }
+const isCell = (e: Element | null) => !!e && /^T[DH]$/.test(e.nodeName);
+const inner = (e: HTMLElement) => { const cs = getComputedStyle(e); return e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); };
+const kids = (e: Element) => [...e.children].filter((c) => !c.hasAttribute('data-mce-bogus')) as HTMLElement[];
+/** The place after the caret, or the one under the mouse. Cells that only hold text are left whole, unless the mouse points into one. */
+export function spot(e?: MouseEvent): Spot {
+  const body: HTMLElement = ed.getBody();
+  let node = (e ? e.target : ed.selection.getNode()) as HTMLElement;
+  if (!body.contains(node)) node = body;
+  const beside = (near: HTMLElement): Spot => { const r = near.getBoundingClientRect(); return { box: near.parentElement!, near, before: !!e && e.clientY < (r.top + r.bottom) / 2 }; };
+  if (node === body) {
+    const all = kids(body);
+    if (!e) { const r: Range = ed.selection.getRng(); const c = r.startContainer === body ? body.childNodes[Math.max(0, r.startOffset - 1)] : null; return { box: body, near: c instanceof body.ownerDocument.defaultView!.HTMLElement && all.includes(c) ? c : all.at(-1) ?? null, before: false }; }
+    return all.length ? beside(all.find((c) => c.getBoundingClientRect().bottom >= e.clientY) ?? all.at(-1)!) : { box: body, near: null, before: false };
+  }
+  for (let n = node; ; n = n.parentElement!) {
+    const up = n.parentElement!;
+    if (up === body) return beside(n);
+    if (!isCell(up) || inner(up) < 240) continue;
+    const t = up.closest('table')!.getBoundingClientRect();
+    if (e ? e.clientY > t.top + 10 && e.clientY < t.bottom - 10 : !!up.querySelector('table')) return beside(n);
+  }
+}
+export const roomAt = (at: Spot): number => Math.max(240, Math.min(600, Math.floor(inner(at.box))));
+/** Add blocks at a place, with an empty line on both sides of a table, and put the caret after them. */
+export function insertBlock(html: string, at: Spot): void {
+  const d: Document = ed.getDoc();
+  const blank = (x: Element | null | undefined) => x?.nodeName === 'P' && !/[^\u200b\ufeff\s]/.test(x.textContent!) && !x.querySelector('img,table,hr');
+  const line = () => { const p = d.createElement('p'); p.style.margin = '0'; p.innerHTML = '<br>'; return p; };
+  let first: HTMLElement | undefined;
+  ed.focus();
+  change(() => {
+    const holder = d.createElement('div');
+    holder.innerHTML = clean(html);
+    const nodes = [...holder.children] as HTMLElement[];
+    first = nodes[0]!;
+    const near = at.near?.isConnected ? at.near : null;
+    if (!near) at.box.append(...nodes); else if (at.before) near.before(...nodes); else near.after(...nodes);
+    if (near && blank(near) && kids(at.box).length === nodes.length + 1) near.remove();
+    if (first.previousElementSibling?.nodeName === 'TABLE') first.before(line());
+    const end = nodes.at(-1)!;
+    let next = end.nextElementSibling;
+    if (!blank(next) || next!.hasAttribute('data-mce-bogus')) { next = line(); end.after(next); }
+    ed.selection.setCursorLocation(next, 0);
+  });
+  first?.scrollIntoView({ block: 'nearest' });
+}
 
 export function insertTable(rows: number, cols: number): void {
   const w = Math.floor(600 / cols);

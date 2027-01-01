@@ -39,6 +39,15 @@ jobs:
           Get-Process email-template-manager, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Name, WorkingSet64
           (Get-ItemProperty 'HKCU:\Software\Classes\.emltpl' -ErrorAction SilentlyContinue).'(default)'
           Stop-Process $p
+          # A file opened with the app: first with the app closed, then with it running.
+          foreach ($name in 'Closed', 'Running') {
+            Set-Content "$env:TEMP\$name.emltpl" "Subject: $name`nX-Unsent: 1`nContent-Type: text/html`n`n<p>$name</p>"
+            Start-Process "$env:TEMP\$name.emltpl"
+            Start-Sleep 8
+            $title = (Get-Process email-template-manager).MainWindowTitle
+            if ($title -notlike "$name - *") { throw "$name.emltpl did not open in the app: $title" }
+          }
+          Get-Process email-template-manager | Stop-Process
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -4,7 +4,8 @@ import { grid, setBorders, type Choice } from './borders';
 import { api } from './bridge';
 import { change, ed, picked, selectElement } from './editor';
 import { asPng, bytesOf, type Picture } from './images';
-import { colourPanel, exec, hex, linkDialog, pickImage } from './toolbar';
+import { componentOf, componentsPane, drawComponents, editComponent } from './components/panel';
+import { colour, exec, hex, linkDialog, pickImage } from './toolbar';
 import { S } from './strings';
 
 type Cell = HTMLTableCellElement;
@@ -43,12 +44,6 @@ function choices<T extends string>(label: string, options: [T, string, IconName?
     b.dataset.active = String(v === value);
     return b;
   }));
-}
-function colour(label: string, value: string, fn: (c: string) => void): HTMLElement {
-  const clear = !value || /^rgba\(.*, 0\)$|^transparent$/.test(value);
-  const b = h('button', { type: 'button', class: 'input colour', 'aria-label': label, onclick: () => { popover(b, [colourPanel((c) => { closePopover(); fn(c); }, clear ? undefined : hex(value))]); } },
-    h('i', { style: clear ? '' : `background:${value}` }), clear ? S.none : hex(value));
-  return b;
 }
 function sides(key: string, label: string, values: number[], linked: boolean, link: (on: boolean) => void, fn: (v: number[]) => void): HTMLElement {
   const names = [S.top, S.right, S.bottom, S.left];
@@ -116,8 +111,10 @@ function tablePanel(table: HTMLTableElement, base: Set<Cell>): HTMLElement[] {
   const padding = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(px);
   const run = (choice: Choice) => change(() => setBorders(table, new Set(cells), choice, `${line.width}px ${line.style} ${line.colour}`, style));
   const side = (c: Choice, text: string) => h('button', { type: 'button', class: 'side', onclick: () => run(c) }, h('i', { class: `edge ${c}` }), text);
+  const component = componentOf(table);
   const lineWidth = number('line', S.lineWidth, line.width, (n) => { line.width = n; }, 1, 20);
   return [
+    component ? h('div', { class: 'acts one' }, button(S.editComponent(component.name), () => void editComponent(table), { icon: 'pencil', kind: 'primary' })) : null,
     section(S.table,
       h('div', { class: 'three' }, field(S.width, number('tw', S.tableWidth, width, (n) => change(() => tableWidth(table, unit === '%' ? Math.min(n, 100) : n, unit)))),
         field(S.unit, select([['px', 'px'], ['%', '%']], unit, (u) => change(() => tableWidth(table, u === '%' ? 100 : table.offsetWidth, u as 'px' | '%')), S.unit)),
@@ -145,7 +142,7 @@ function tablePanel(table: HTMLTableElement, base: Set<Cell>): HTMLElement[] {
       h('div', { class: 'sides' }, side('all', S.all), side('outer', S.outer), side('inner', S.inner), side('top', S.top), side('right', S.right), side('bottom', S.bottom), side('left', S.left), side('none', S.none))),
     h('div', { class: 'acts' }, button(S.duplicate, () => change(() => { const c = table.cloneNode(true) as HTMLElement; c.querySelectorAll('[data-mce-selected]').forEach((x) => x.removeAttribute('data-mce-selected')); c.removeAttribute('data-mce-selected'); const gap = ed.dom.create('p', {}, '<br>'); table.after(gap, c); }), { icon: 'copy' }),
       button(S.delTable, () => removeElement(table), { icon: 'trash' })),
-  ];
+  ].filter((x): x is HTMLElement => !!x);
   function setPadding(v: number[]): void { each((c) => ['top', 'right', 'bottom', 'left'].forEach((s, i) => style(c, `padding-${s}`, `${v[i]}px`))); }
 }
 const LINES: [string, string][] = [['solid', S.solid], ['dashed', S.dashed], ['dotted', S.dotted], ['double', S.double]];
@@ -231,15 +228,35 @@ export function drawFrames(): void {
   frame('part', !p.image && p.table && (scope !== 'cell' || p.cells.size > 1) && !inspector.hidden ? [...widen(p.table, p.cells)] : []);
 }
 
+/** The sidebar has two sides: components to add, and the settings of what is selected. */
+let tab: 'add' | 'edit' = 'edit';
+let adding = false;
+let drawn = false;
+function header(): HTMLElement {
+  const side = (name: typeof tab, text: string) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === name), onclick: () => { tab = name; adding = name === 'add'; draw(); } }, text);
+  return h('header', {}, h('div', { class: 'tabs', role: 'tablist' }, side('add', S.components), side('edit', S.inspectorTab)), iconButton('x', S.close, () => { localStorage.setItem(CLOSED, '1'); adding = false; tab = 'edit'; show(false); }));
+}
+function drawAdd(): void {
+  if (!drawn) { drawn = true; drawComponents(); }
+  if (componentsPane.parentElement !== inspector) inspector.replaceChildren(header(), componentsPane);
+}
+
 function draw(): void {
   window.clearTimeout(timer);
   const p = picked();
   const el = p.image ?? p.table;
-  if (el && inspector.hidden && !localStorage.getItem(CLOSED)) show(true);
+  if (el && inspector.hidden && !localStorage.getItem(CLOSED)) { if (pressed) return; show(true); }
   drawFrames();
   // The size handles go away when the message loses the focus to the sidebar: bring them back.
-  if (el && !ed.hasFocus()) ed.selection.controlSelection.showResizeRect(el);
+  // Two selections in quick succession leave them on the first one, such as a table before an image: move them.
+  if (el) {
+    const others = [...ed.getBody().querySelectorAll('table[data-mce-selected],img[data-mce-selected]')].filter((x) => x !== el) as Element[];
+    others.forEach((x) => x.removeAttribute('data-mce-selected'));
+    if (others.length || !ed.hasFocus()) ed.selection.controlSelection.showResizeRect(el);
+  }
   if (inspector.hidden) return;
+  if (el !== last) tab = el ? 'edit' : adding ? 'add' : 'edit';
+  if (tab === 'add') { last = el; drawAdd(); return; }
   const active = document.activeElement as HTMLInputElement | null;
   const key = active && inspector.contains(active) ? active.dataset.key : undefined;
   // A value being typed stays until it is confirmed.
@@ -250,11 +267,21 @@ function draw(): void {
   const crumb = (e: HTMLElement, name: string) => h('button', { type: 'button', 'data-active': String(e === el), onclick: () => { selectElement(e); draw(); } }, name);
   const path = [...p.tables.map((t, i) => crumb(t, p.tables.length > 1 ? S.nthTable(i + 1) : S.table)), ...(p.image ? [crumb(p.image, S.image)] : [])];
   const body = h('div', { class: 'scroll' }, ...(p.image ? imagePanel(p.image) : p.table ? tablePanel(p.table, p.cells) : [h('p', { class: 'note' }, S.selectHint)]));
-  inspector.replaceChildren(h('header', {}, h('nav', { class: 'crumbs' }, ...(path.length ? path : [h('span', {}, S.inspector)])), iconButton('x', S.close, () => { localStorage.setItem(CLOSED, '1'); show(false); })), body);
+  inspector.replaceChildren(header(), ...(path.length ? [h('nav', { class: 'crumbs' }, ...path)] : []), body);
   body.scrollTop = top;
   if (key) { const again = inspector.querySelector<HTMLInputElement>(`[data-key="${key}"]`); again?.focus({ preventScroll: true }); again?.select(); }
 }
 function show(on: boolean): void { inspector.hidden = !on; document.querySelector('main')!.classList.toggle('inspecting', on); if (!on) drawFrames(); }
+/** Opening the sidebar moves the message. While the mouse button is down that would select the cells it moves over, so it waits. */
+let pressed = false;
+export function watchMouse(): void {
+  ed.on('mousedown', () => { pressed = true; });
+  const up = () => { if (pressed) { pressed = false; refreshInspector(); } };
+  ed.on('mouseup dragend drop', up);
+  ed.on('mousemove', (e: MouseEvent) => { if (!e.buttons) up(); });
+  document.addEventListener('mousemove', (e) => { if (!e.buttons) up(); });
+}
 /** Follow the selection, once for a group of events. */
 export function refreshInspector(): void { window.clearTimeout(timer); timer = window.setTimeout(draw, 30); }
-export function openInspector(): void { localStorage.removeItem(CLOSED); show(true); draw(); }
+export function openInspector(): void { localStorage.removeItem(CLOSED); adding = false; tab = 'edit'; show(true); draw(); }
+export function openComponents(): void { localStorage.removeItem(CLOSED); adding = true; tab = 'add'; last = picked().image ?? picked().table; show(true); draw(); }
