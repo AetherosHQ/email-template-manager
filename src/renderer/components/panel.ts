@@ -5,7 +5,7 @@ import { change, ed, insertBlock, roomAt, spot, type Spot } from '../editor';
 import { thumb } from '../gallery';
 import { colour, pickImage } from '../toolbar';
 import { S } from '../strings';
-import { build, GROUPS, iso, starting, today, type Component, type Editable, type Options, type Row, type Task } from './index';
+import { build, esc, GROUPS, iso, starting, textBand, today, type Component, type Editable, type Options, type Row, type Task } from './index';
 
 const COLOUR = 'component-colour';
 const THUMB = 310;
@@ -81,6 +81,8 @@ export function startComponents(get: typeof own): void {
   ed.on('dragenter', over, true);
   ed.on('dragover', over, true);
   ed.on('dragleave', (e: DragEvent) => { if (dragged && !e.relatedTarget) mark(null); });
+  // The words of a picture cannot be typed over, so a double click opens its window.
+  ed.on('dblclick', (e: MouseEvent) => { const t = (e.target as HTMLElement).closest<HTMLElement>('table.etm-band'); if (t && componentOf(t)) { e.preventDefault(); void editComponent(t); } });
   ed.on('drop', (e: DragEvent) => { const c = dragged; if (!c) return; e.preventDefault(); e.stopImmediatePropagation(); dragged = null; mark(null); void add(c, spot(e)); }, true);
 }
 
@@ -110,6 +112,26 @@ export async function editComponent(t: HTMLElement): Promise<void> {
     c.table.replaceWith(next);
     ed.selection.select(next);
   });
+}
+
+/** Replace a picture header or footer with one whose words are text. */
+function bandToText(c: { table: HTMLTableElement; kind: Editable }): void {
+  let o: Options = { colour: accent };
+  try { o = { ...o, ...JSON.parse(c.table.dataset.options ?? '') as Options }; } catch { /* keep the colour of the components */ }
+  const words = (v: unknown) => (typeof v === 'string' ? esc(v.trim()) : '');
+  const colour = /^#[0-9a-f]{6}$/i.test(String(o.colour)) ? String(o.colour) : accent;
+  change(() => {
+    const holder = ed.getDoc().createElement('div') as HTMLElement;
+    holder.innerHTML = textBand(Math.max(240, parseFloat(c.table.style.width) || 600), colour, words(o.text) || (own().company ? esc(own().company) : S.bandName), words(o.second), c.kind === 'header');
+    const next = holder.firstElementChild!;
+    c.table.replaceWith(next);
+    ed.selection.setCursorLocation(next.querySelector('p')!, 0);
+  });
+}
+/** The buttons for a component with its own window. */
+export function componentActions(t: HTMLElement): HTMLElement | null {
+  const c = componentOf(t);
+  return c && h('div', { class: 'acts one' }, button(S.editComponent(c.name), () => void editComponent(t), { icon: 'pencil', kind: 'primary' }), ...(isBand(c.kind) ? [button(S.bandToText, () => bandToText(c))] : []));
 }
 
 function ask(kind: Editable, o: Options, action: string): Promise<Options | null> {

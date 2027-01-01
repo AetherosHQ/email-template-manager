@@ -22,8 +22,8 @@ It is written in Rust with [Tauri](https://tauri.app) and uses the browser engin
 - Placeholders such as `{{vat_number}}`, `{{today}}` or `{{today+30:d MMMM yyyy:it}}`
 - Ten example templates to start from, among them an invoice, a newsletter and an event invitation. Add your own templates to them, and remove the ones you do not need
 - Click a table or an image to select it: a sidebar sets its size, position, spacing, borders and colours, and replaces, downloads or copies images
-- 37 components to click or drag into a message: headers, columns, steps, figures, price tables, a gantt, a calendar, charts and more, in a colour you choose. They fit wide windows, a narrow reading pane and phones, and keep their spacing in replies
-- A header and a footer with your text or logo, drawn as pictures so that their colour stays exact in Outlook's dark mode
+- 39 components to click or drag into a message: headers, columns, steps, figures, price tables, a gantt, a calendar, charts and more, in a colour you choose. They fit wide windows, a narrow reading pane and phones, and keep their spacing in replies
+- Headers and footers are text that you edit by typing. A picture version, with your text or logo, keeps its exact colour in Outlook's dark mode
 - A colour palette with named presets, and your own named colours
 - HTML view: indented code beside the message, and each side follows the other
 - Import and export of single templates or whole folders. Export writes `.emltpl` for Outlook on a Mac, `.oft` for Outlook on Windows and `.eml` for most mail apps, each with a readable plain-text version

@@ -4,7 +4,7 @@ import { grid, setBorders, type Choice } from './borders';
 import { api } from './bridge';
 import { change, ed, picked, fitTable, selectElement, sizeImage } from './editor';
 import { asPng, bytesOf, type Picture } from './images';
-import { componentOf, componentsPane, drawComponents, editComponent } from './components/panel';
+import { componentActions, componentsPane, drawComponents } from './components/panel';
 import { colour, exec, hex, linkDialog, pickImage } from './toolbar';
 import { S } from './strings';
 
@@ -115,10 +115,9 @@ function tablePanel(table: HTMLTableElement, base: Set<Cell>): HTMLElement[] {
   const padding = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(px);
   const run = (choice: Choice) => change(() => setBorders(table, new Set(cells), choice, `${line.width}px ${line.style} ${line.colour}`, style));
   const side = (c: Choice, text: string) => h('button', { type: 'button', class: 'side', onclick: () => run(c) }, h('i', { class: `edge ${c}` }), text);
-  const component = componentOf(table);
   const lineWidth = number('line', S.lineWidth, line.width, (n) => { line.width = n; }, 1, 20);
   return [
-    component ? h('div', { class: 'acts one' }, button(S.editComponent(component.name), () => void editComponent(table), { icon: 'pencil', kind: 'primary' })) : null,
+    componentActions(table),
     section(S.table,
       h('div', { class: 'three' }, field(S.width, number('tw', S.tableWidth, width, (n) => change(() => tableWidth(table, unit === '%' ? Math.min(n, 100) : n, unit)))),
         field(S.unit, select([['px', 'px'], ['%', '%']], unit, (u) => change(() => tableWidth(table, u === '%' ? 100 : table.offsetWidth, u as 'px' | '%')), S.unit)),
@@ -176,9 +175,8 @@ function imagePanel(img: HTMLImageElement): HTMLElement[] {
   const a = ed.dom.getParent(img, 'a[href]') as HTMLAnchorElement | null;
   const info = h('small', {}, S.pixels(img.naturalWidth, img.naturalHeight));
   if (!fromWeb(img)) void bytesOf(img.src).then((b) => { info.textContent = `${S.pixels(img.naturalWidth, img.naturalHeight)} · ${b.type.replace('image/', '').toUpperCase()} · ${b.size < 1e6 ? `${Math.max(1, Math.round(b.size / 1024))} KB` : `${(b.size / 1048576).toFixed(1)} MB`}`; }).catch(() => {});
-  const part = componentOf(img);
   return [
-    part ? h('div', { class: 'acts one' }, button(S.editComponent(part.name), () => void editComponent(img), { icon: 'pencil', kind: 'primary' })) : null,
+    componentActions(img),
     h('div', { class: 'acts' },
       button(S.replace, () => pickImage((p: Picture) => change(() => { const now = given(img, 'width') || Math.round(parseFloat(getComputedStyle(img).width)) || p.width; ed.dom.setAttribs(img, { src: p.src, 'data-mce-src': p.src }); sizeImage(img, now, (now * p.height) / p.width, p.height / p.width); })), { icon: 'image' }),
       button(S.download, () => void download(img), { icon: 'download' }), button(S.copy, () => void copy(img), { icon: 'copy' }),

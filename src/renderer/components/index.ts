@@ -2,7 +2,7 @@
 // They carry no font of their own, so they take the font of the message.
 // The rules they follow come from tests in Outlook:
 // - Outlook for Windows draws with Word's engine: tables with widths, solid colours, and no rounded corners.
-// - Dark mode changes every fill and every text colour, but no picture. So only the bands, which are pictures, carry a colour that has to stay exact.
+// - Dark mode changes every fill and every text colour, but no picture. Names and wording are still always text, so that anyone can edit them by typing. Only the picture header and footer, which a person picks on purpose, trade that for an exact colour.
 // - Replies and forwards drop padding, margins and classes. Space comes from empty rows, empty cells and heights, and cells side by side end with spaces.
 // - Accents such as numbers, arrows and squares are text. Some apps replace each picture in a reply with its file name.
 // - Photos have a width and no height, so they keep their shape. The etm- classes fit everything to a narrow reading pane (see `FIT` in mime.rs).
@@ -50,6 +50,12 @@ function box2(w: number, inner: string, o: { line?: string; n?: number; fill?: s
   const left = o.left ? edge(rule(o.left), 'left', 4) : edge(l, 'left', n), right = edge(l, 'right', n);
   const row = (side: string) => tr(td('', { h: y, span: 3, size: 1, line: 1, fill, edge: `${left}; ${right}; ${edge(l, side, n)}` }));
   return table(w, [row('top'), tr(td('', { w: x, size: 1, line: 1, fill, edge: left }), td(inner, { w: w - 2 * x, fill }), td('', { w: x, size: 1, line: 1, fill, edge: right })), row('bottom')]);
+}
+/** A coloured header or footer. Its words are text, with placeholders, and are changed by typing. */
+export function textBand(w: number, fill: string, first: string, second: string, header: boolean): string {
+  const color = on(fill), c = { fill, color }, gap = (h: number) => tr(td('', { ...c, h, span: 3, size: 1, line: 1 }));
+  const inner = p(first, { bold: true, size: header ? 15 : 11, color, line: 1.3 }, second ? 2 : 0) + (second ? p(second, { size: header ? 10 : 9, color }) : '');
+  return table(w, [gap(header ? 18 : 12), tr(td('', { ...c, w: 24, size: 1, line: 1 }), td(inner, { ...c, w: w - 48, middle: true }), td('', { ...c, w: 24, size: 1, line: 1 })), gap(header ? 18 : 12)]);
 }
 const split = (w: number, n: number, gap = 0) => { const one = Math.floor((w - gap * (n - 1)) / n); return Array.from({ length: n }, (_, i) => (i === n - 1 ? w - (one + gap) * (n - 1) : one)); };
 const pic = (src: string, w: number, alt = 'Picture') => `<img src="${src}" width="${w}" alt="${alt}" border="0" style="display: block; width: ${w}px; max-width: 100%; height: auto;">`;
@@ -159,8 +165,9 @@ const side = (w: number, n: number, gap: number, one: (w: number, i: number) => 
 
 export const GROUPS: { name: string; items: Component[] }[] = [
   { name: 'Layout', items: [
-    { name: 'Header', edit: 'header', words: 'band logo top brand colour', html: ({ w, colour, company }) => build('header', w, '', { colour, text: company || 'Your company', second: '', logo: lastLogo() }) },
+    { name: 'Header', words: 'band top brand colour text company', html: ({ w, colour }) => textBand(w, colour, '{{company_name}}', 'A short line about this message', true) },
     { name: 'Simple header', words: 'text top company date', html: ({ w, colour }) => { const a = Math.round(w * 0.6); return table(w, [space(8, 2), tr(td(`{{company_name}}${NB}`, { w: a, bold: true, size: 15, color: ink(colour), middle: true }), td('{{month}} {{year}}', { w: w - a, size: 9.5, color: SOFT, align: 'right', middle: true })), space(12, 2, edge(rule(colour), 'bottom', 2))]); } },
+    { name: 'Picture header', edit: 'header', words: 'band logo top brand colour exact dark mode image', html: ({ w, colour, company }) => build('header', w, '', { colour, text: company || 'Your company', second: '', logo: lastLogo() }) },
     { name: 'Issue line', words: 'date number meta', html: ({ w }) => { const a = Math.round(w * 0.6); return table(w, [tr(td(`Course for members${NB}`, { w: a, h: 36, middle: true, size: 9, edge: edge(LINE) }), td('No. 1 &middot; {{today}}', { w: w - a, h: 36, middle: true, size: 9, color: SOFT, align: 'right', edge: edge(LINE) }))]); } },
     { name: 'Wide picture', words: 'image photo hero banner', html: ({ w }) => table(w, [tr(td(pic(wide, w), { w }))]) },
     { name: 'Section title', words: 'heading number', html: ({ w, colour }) => table(w, [tr(td(`01${NB}`, { w: 36, color: ink(colour), bold: true, size: 10, middle: true }), td('Announcement', { w: w - 36, size: 9, color: SOFT, middle: true })), space(6, 2), tr(td(p('A clear title for this section', { size: 20, bold: true, line: 1.25 }), { w, span: 2 }))]) },
@@ -200,7 +207,8 @@ export const GROUPS: { name: string; items: Component[] }[] = [
   ] },
   { name: 'Closing', items: [
     { name: 'Signature', words: 'sender contact regards', html: ({ w }) => { const a = Math.round(w * 0.5); return table(w, [space(16, 2, edge(LINE, 'top')), tr(td(p('Kind regards,', { size: 10.5, color: SOFT }, 4) + p('{{sender_name}}', { bold: true, size: 13 }, 1) + p('{{company_name}}', { size: 10, color: SOFT }), { w: a, cls: 'stack' }), td(p('{{phone}}', { size: 10 }, 3) + p('name@example.com', { size: 10 }, 3) + p(link('example.com', INK), { size: 10 }), { w: w - a, cls: 'stack' }))]); } },
-    { name: 'Footer', edit: 'footer', words: 'legal vat unsubscribe band bottom brand colour', after: ({ w }) => table(w, [space(12, 1), tr(td(LEGAL, { w, size: 8.5, color: SOFT }))]), html(c) { return build('footer', c.w, '', { colour: c.colour, text: c.company || 'Your company', second: '', logo: '' }) + this.after!(c); } },
+    { name: 'Footer', words: 'legal vat unsubscribe band bottom brand colour text', html: ({ w, colour }) => textBand(w, colour, '{{company_name}}', LEGAL, false) },
     { name: 'Simple footer', words: 'legal vat text bottom', html: ({ w, colour }) => table(w, [space(12, 1, edge(rule(colour), 'top', 2)), tr(td('{{company_name}}', { w, size: 9.5, bold: true, color: ink(colour) })), space(4, 1), tr(td(LEGAL, { w, size: 8.5, color: SOFT }))]) },
+    { name: 'Picture footer', edit: 'footer', words: 'legal vat unsubscribe band bottom brand colour exact dark mode image', after: ({ w }) => table(w, [space(12, 1), tr(td(LEGAL, { w, size: 8.5, color: SOFT }))]), html(c) { return build('footer', c.w, '', { colour: c.colour, text: c.company || 'Your company', second: '', logo: '' }) + this.after!(c); } },
   ] },
 ];
