@@ -1,8 +1,9 @@
-import type { Settings } from '../shared/types';
+import type { OwnColour, Settings } from '../shared/types';
 import { button, closePopover, field, h, icon, iconButton, popover, sheet, toast, type IconName } from './dom';
 import { api } from './bridge';
 import { change, ed, insertPicture, insertTable, picked, selectedImage } from './editor';
 import { isSvg, toPicture, type Picture } from './images';
+import { colourPanel, startPalette } from './palette';
 import { S } from './strings';
 
 export const SAFE_FONTS: [string, string][] = [
@@ -10,10 +11,8 @@ export const SAFE_FONTS: [string, string][] = [
   ['Tahoma, Geneva, sans-serif', 'Tahoma'], ["'Times New Roman', Times, serif", 'Times New Roman'], ["'Trebuchet MS', sans-serif", 'Trebuchet MS'], ['Verdana, Geneva, sans-serif', 'Verdana'],
 ];
 const SIZES = ['8', '9', '10', '10.5', '11', '12', '14', '16', '18', '20', '24', '28', '36', '48', '72'];
-const PALETTE = ['#000000', '#444444', '#777777', '#bbbbbb', '#eeeeee', '#ffffff', '#c00000', '#e53935', '#fb8c00', '#fdd835', '#43a047', '#00897b', '#1e88e5', '#0a3d91', '#6d28d9', '#940074', '#fde3f3', '#ffe9b3', '#fff59d', '#dff5e1', '#dcedff', '#e9e0ff'];
 
 let settings: () => Settings;
-let saveColours: (c: string[]) => void;
 let inspect: () => void;
 let installed: string[] | null = null;
 const states: (() => void)[] = [];
@@ -23,25 +22,6 @@ export const hex = (css: string): string => {
   if (!m) return /^#[0-9a-f]{6}$/i.test(css) ? css : '#000000';
   return '#' + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('');
 };
-
-/** Swatches, saved colours and a free choice. `pick` gets '' for no colour. */
-export function colourPanel(pick: (c: string) => void, start = '#e0068f'): HTMLElement {
-  const swatch = (c: string) => h('button', { type: 'button', class: 'swatch', style: `background:${c}`, title: c, 'aria-label': c, onclick: () => pick(c), oncontextmenu: (e: Event) => { e.preventDefault(); if (settings().colours.includes(c)) { saveColours(settings().colours.filter((x) => x !== c)); mine(); } } });
-  const own = h('div', { class: 'swatches' });
-  const mine = () => own.replaceChildren(...settings().colours.map(swatch));
-  const wheel = h('input', { type: 'color', value: start, 'aria-label': S.colour });
-  const code = h('input', { class: 'input mono', value: start, maxlength: 7, 'aria-label': S.colour });
-  const valid = () => /^#[0-9a-f]{6}$/i.test(code.value);
-  wheel.addEventListener('input', () => { code.value = wheel.value; });
-  code.addEventListener('input', () => { if (valid()) wheel.value = code.value; });
-  code.addEventListener('keydown', (e) => { if (e.key === 'Enter' && valid()) { e.preventDefault(); pick(code.value); } });
-  mine();
-  return h('div', { class: 'colours' },
-    h('div', { class: 'swatches' }, ...PALETTE.map(swatch)),
-    h('div', { class: 'cap' }, S.myColours), own,
-    h('div', { class: 'row' }, wheel, code, button(S.apply, () => { if (valid()) pick(code.value); })),
-    h('div', { class: 'row' }, button(S.noColour, () => pick(''), { kind: 'ghost' }), button(S.saveColour, () => { if (valid() && !settings().colours.includes(code.value.toLowerCase())) { saveColours([...settings().colours, code.value.toLowerCase()]); mine(); } }, { kind: 'ghost' })));
-}
 
 /** A field that shows a colour and opens the panel. */
 export function colour(label: string, value: string, fn: (c: string) => void): HTMLElement {
@@ -139,10 +119,10 @@ async function fonts(): Promise<string[]> {
   return installed;
 }
 
-export function buildToolbar(get: () => Settings, save: (c: string[]) => void, placeholder: (anchor: HTMLElement) => void, openInspector: () => void, components: () => void): HTMLElement {
+export function buildToolbar(get: () => Settings, save: (c: OwnColour[]) => void, placeholder: (anchor: HTMLElement) => void, openInspector: () => void, components: () => void): HTMLElement {
   inspect = openInspector;
   settings = get;
-  saveColours = save;
+  startPalette(get, save);
   const fontName = h('span', {}, 'Arial');
   const font = h('button', { type: 'button', class: 'drop font', 'data-tip': S.font, 'aria-label': S.font, onmousedown: (e: Event) => e.preventDefault(), onclick: async () => {
     const mark = ed.selection.getRng().cloneRange() as Range;

@@ -2,7 +2,7 @@
 import { button, closePopover, field, h, iconButton, popover, select, toast, type IconName } from './dom';
 import { grid, setBorders, type Choice } from './borders';
 import { api } from './bridge';
-import { change, ed, picked, selectElement } from './editor';
+import { change, ed, picked, fitTable, selectElement, sizeImage } from './editor';
 import { asPng, bytesOf, type Picture } from './images';
 import { componentOf, componentsPane, drawComponents, editComponent } from './components/panel';
 import { colour, exec, hex, linkDialog, pickImage } from './toolbar';
@@ -85,14 +85,18 @@ function widen(table: HTMLTableElement, base: Set<Cell>): Set<Cell> {
 function tableWidth(table: HTMLTableElement, value: number, unit: 'px' | '%'): void {
   const total = table.offsetWidth || 1;
   const wasPercent = unitOf(table) === '%';
+  const before = (!wasPercent && given(table, 'width')) || total;
   const cells = ownCells(table).filter((c) => c.style.width || c.getAttribute('width')).map((c) => [c, c.offsetWidth, parseFloat(c.style.width || c.getAttribute('width')!), /%/.test(c.style.width || c.getAttribute('width')!)] as const);
   setSize(table, 'width', value ? `${value}${unit}` : '');
+  fitTable(table);
   if (!value) return;
-  for (const [cell, shown, given, percent] of cells) {
+  for (const [cell, shown, size, percent] of cells) {
     if (unit === '%') { if (!percent) setSize(cell, 'width', `${Math.round((shown / total) * 1000) / 10}%`); }
-    else if (!percent) setSize(cell, 'width', `${Math.max(1, Math.round((wasPercent ? shown : given) * (value / total)))}px`);
+    else if (!percent) setSize(cell, 'width', `${Math.max(1, Math.round((wasPercent ? shown * (before / total) : size) * (value / before)))}px`);
   }
 }
+/** The size an element was given. A narrow window shows it smaller. */
+const given = (el: HTMLElement, name: 'width' | 'height') => { const v = el.style[name] || el.getAttribute(name) || ''; return /^[\d.]+(px)?$/.test(v) ? px(v) : 0; };
 const unitOf = (t: HTMLElement): 'px' | '%' => (/%/.test(t.style.width || t.getAttribute('width') || '') ? '%' : 'px');
 /** Outlook for Windows reads the attribute, other apps the style. */
 function setSize(el: HTMLElement, name: 'width' | 'height', value: string): void { style(el, name, value); attr(el, name, value.replace('px', '') || null); }
@@ -104,7 +108,7 @@ function tablePanel(table: HTMLTableElement, base: Set<Cell>): HTMLElement[] {
   const ts = getComputedStyle(table);
   const cs = getComputedStyle(first);
   const unit = unitOf(table);
-  const width = unit === '%' ? px(table.style.width || table.getAttribute('width')!) : table.offsetWidth;
+  const width = unit === '%' ? px(table.style.width || table.getAttribute('width')!) : given(table, 'width') || table.offsetWidth;
   const each = (fn: (c: Cell) => void) => change(() => cells.forEach(fn));
   const align = table.getAttribute('align')?.toLowerCase();
   const op = (text: string, cmd: string, disabled = false) => { const b = button(text, () => { ed.focus(); if (!first.contains(ed.selection.getStart()) && !ed.selection.getStart().closest('td,th')) ed.selection.setCursorLocation(first, 0); exec(cmd); ed.dispatch('change'); }, { kind: 'ghost' }); b.disabled = disabled; return b; };
@@ -132,7 +136,7 @@ function tablePanel(table: HTMLTableElement, base: Set<Cell>): HTMLElement[] {
       op(S.delRow, 'mceTableDeleteRow'), op(S.delCol, 'mceTableDeleteCol'), op(S.merge, 'mceTableMergeCells', base.size < 2), op(S.split, 'mceTableSplitCells', ![...base].some((c) => c.colSpan > 1 || c.rowSpan > 1)))),
     section(S.applyTo, choices<Scope>(S.applyTo, [['cell', base.size > 1 ? S.nCells(base.size) : S.oneCell], ['row', S.row], ['column', S.column], ['table', S.all]], scope, (v) => { scope = v; draw(); })),
     section(S.cells,
-      pair(field(S.width, number('cw', S.cellWidth, px(cs.width), (n) => each((c) => setSize(c, 'width', n ? `${n}px` : '')))), field(S.height, number('ch', S.cellHeight, px(cs.height), (n) => each((c) => setSize(c, 'height', n ? `${n}px` : ''))))),
+      pair(field(S.width, number('cw', S.cellWidth, given(first, 'width') || px(cs.width), (n) => each((c) => setSize(c, 'width', n ? `${n}px` : '')))), field(S.height, number('ch', S.cellHeight, px(cs.height), (n) => each((c) => setSize(c, 'height', n ? `${n}px` : ''))))),
       pair(field(S.imageAlign, choices<string>(S.textAlign, [['left', S.left, 'left'], ['center', S.centre, 'centre'], ['right', S.right, 'right']], cs.textAlign === 'start' ? 'left' : cs.textAlign.replace('-webkit-', ''), (v) => each((c) => { style(c, 'text-align', v); attr(c, 'align', v); }))),
         field(S.valign, select([['top', S.top], ['middle', S.middle], ['bottom', S.bottom]], cs.verticalAlign, (v) => each((c) => { style(c, 'vertical-align', v); attr(c, 'valign', v); }), S.valign))),
       field(S.cellBg, colour(S.cellColour, cs.backgroundColor, (v) => each((c) => { style(c, 'background-color', v); attr(c, 'bgcolor', v || null); }))),
@@ -154,10 +158,11 @@ const block = (img: HTMLElement) => ed.dom.getParent(img, 'p,div,td,th,li,h1,h2,
 function imagePanel(img: HTMLImageElement): HTMLElement[] {
   const cs = getComputedStyle(img);
   const natural = (img.naturalHeight || img.offsetHeight || 1) / (img.naturalWidth || img.offsetWidth || 1);
-  const resize = (w: number, hgt: number) => change(() => { style(img, 'width', ''); style(img, 'height', ''); attr(img, 'width', String(Math.max(1, Math.round(w)))); attr(img, 'height', String(Math.max(1, Math.round(hgt)))); });
-  const w = Math.round(parseFloat(cs.width)) || img.width;
-  const hgt = Math.round(parseFloat(cs.height)) || img.height;
-  const shape = w ? hgt / w : natural;
+  const resize = (w: number, hgt: number) => change(() => sizeImage(img, w, hgt));
+  const shown = [parseFloat(cs.width) || img.width, parseFloat(cs.height) || img.height] as const;
+  const w = given(img, 'width') || Math.round(shown[0]);
+  const shape = shown[0] ? shown[1] / shown[0] : natural;
+  const hgt = given(img, 'height') || Math.round(w * shape);
   const lock = button(S.keepShape, () => { ratioLocked = !ratioLocked; draw(); }, { icon: 'link', kind: 'ghost' });
   lock.dataset.active = String(ratioLocked);
   const margin = [cs.marginTop, cs.marginRight, cs.marginBottom, cs.marginLeft].map(px);
@@ -171,9 +176,11 @@ function imagePanel(img: HTMLImageElement): HTMLElement[] {
   const a = ed.dom.getParent(img, 'a[href]') as HTMLAnchorElement | null;
   const info = h('small', {}, S.pixels(img.naturalWidth, img.naturalHeight));
   if (!fromWeb(img)) void bytesOf(img.src).then((b) => { info.textContent = `${S.pixels(img.naturalWidth, img.naturalHeight)} · ${b.type.replace('image/', '').toUpperCase()} · ${b.size < 1e6 ? `${Math.max(1, Math.round(b.size / 1024))} KB` : `${(b.size / 1048576).toFixed(1)} MB`}`; }).catch(() => {});
+  const part = componentOf(img);
   return [
+    part ? h('div', { class: 'acts one' }, button(S.editComponent(part.name), () => void editComponent(img), { icon: 'pencil', kind: 'primary' })) : null,
     h('div', { class: 'acts' },
-      button(S.replace, () => pickImage((p: Picture) => change(() => { const now = Math.round(parseFloat(getComputedStyle(img).width)) || p.width; ed.dom.setAttribs(img, { src: p.src, 'data-mce-src': p.src, width: String(now), height: String(Math.round((now * p.height) / p.width)) }); style(img, 'width', ''); style(img, 'height', ''); })), { icon: 'image' }),
+      button(S.replace, () => pickImage((p: Picture) => change(() => { const now = given(img, 'width') || Math.round(parseFloat(getComputedStyle(img).width)) || p.width; ed.dom.setAttribs(img, { src: p.src, 'data-mce-src': p.src }); sizeImage(img, now, (now * p.height) / p.width, p.height / p.width); })), { icon: 'image' }),
       button(S.download, () => void download(img), { icon: 'download' }), button(S.copy, () => void copy(img), { icon: 'copy' }),
       button(S.delete, () => removeElement(a && a.childNodes.length === 1 ? a : img), { icon: 'trash' })),
     section(S.size,
@@ -188,7 +195,7 @@ function imagePanel(img: HTMLImageElement): HTMLElement[] {
       field(S.corners, number('rad', S.corners, px(cs.borderTopLeftRadius), (n) => change(() => style(img, 'border-radius', n ? `${n}px` : '')), 0, 600), S.cornersHint)),
     section(S.details, field(S.alt, alt, S.altHint),
       field(S.link, h('button', { type: 'button', class: 'input link', onclick: () => { selectElement(img); linkDialog(); } }, a?.getAttribute('href') || S.addLink))),
-  ];
+  ].filter((x): x is HTMLElement => !!x);
 }
 
 const base64 = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^[^,]*,/, '')); r.onerror = () => no(r.error); r.readAsDataURL(b); });

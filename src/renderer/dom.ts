@@ -168,19 +168,27 @@ export function popover(anchor: Element | DOMRect, content: Child[], o: { class?
   closePop?.();
   if (same) return () => {};
   const el = h('div', { class: `pop ${o.class ?? ''}` }, ...content);
-  document.body.append(el);
+  // Everything outside an open window is out of reach, so a popover of that window goes inside it.
+  ((anchor instanceof Element && anchor.closest('dialog')) || document.body).append(el);
   const r = anchor instanceof Element ? anchor.getBoundingClientRect() : anchor;
   if (anchor instanceof Element) anchor.setAttribute('aria-expanded', 'true');
-  el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`;
-  const below = r.bottom + 6;
-  el.style.top = `${below + el.offsetHeight > innerHeight - 8 ? Math.max(8, innerHeight - el.offsetHeight - 8) : below}px`;
+  const place = () => {
+    el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`;
+    const below = r.bottom + 6;
+    el.style.top = `${below + el.offsetHeight > innerHeight - 8 ? Math.max(8, innerHeight - el.offsetHeight - 8) : below}px`;
+  };
+  place();
+  // The content can grow, for example when a colour is added.
+  const grow = new ResizeObserver(place);
+  grow.observe(el);
   const outside = (e: Event) => { if (!el.contains(e.target as Node) && !(anchor instanceof Element && anchor.contains(e.target as Node))) close(); };
-  const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   document.addEventListener('mousedown', outside, true);
   document.addEventListener('keydown', key, true);
   const close = () => {
     if (closePop !== close) return;
     closePop = null;
+    grow.disconnect();
     el.remove();
     if (anchor instanceof Element) anchor.removeAttribute('aria-expanded');
     document.removeEventListener('mousedown', outside, true);

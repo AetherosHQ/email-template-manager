@@ -1,5 +1,6 @@
 import { gallery, type Start } from './gallery';
 import './style.css';
+import type { ExportFormat } from '../shared/api';
 import type { LibraryTree, OpenFile, Settings, TemplateDoc, TemplateInfo } from '../shared/types';
 import { PLACEHOLDER } from '../shared/placeholders';
 import { api, mac, onNative } from './bridge';
@@ -77,7 +78,7 @@ function setView(code: boolean): void {
   toggleCode(code);
 }
 
-const toolbar = buildToolbar(() => settings, (c) => void saveSettings({ ...settings, colours: c }), (a) => showPlaceholders(a), openInspector, openComponents);
+const toolbar = buildToolbar(() => settings, (c) => { settings = { ...settings, colours: c }; void saveSettings(settings); }, (a) => showPlaceholders(a), openInspector, openComponents);
 const saveButton = button(S.saveToFile, () => void save(), { icon: 'save', kind: 'ghost', tip: S.chooseFile });
 saveButton.addEventListener('mouseenter', () => { if (current) void api.fileOf(current.path).then((f) => { saveButton.dataset.tip = f ? S.saveTo(f) : S.chooseFile; }); });
 const duplicateButton = button(S.duplicate, () => current && void duplicate(current.path), { icon: 'copy', kind: 'ghost' });
@@ -423,18 +424,23 @@ function exportSheet(paths?: string[]): void {
   const chosen = [...tree.templates.filter((t) => list2.some((p) => p === '' || inside(t.path, p))), ...tree.opened.filter((o) => list2.includes(o.path))];
   const n = chosen.length;
   if (!n) { toast(S.nothingToExport); return; }
+  let format: ExportFormat = 'emltpl';
   const go = async (filled: boolean) => {
     el.close();
     try {
       await flush();
       const answers = filled ? await ask(list2, S.export) : {};
       if (!answers) return;
-      const r = await api.exportItems(list2, filled, answers);
+      const r = await api.exportItems(list2, filled, answers, format);
       if (r) toast(S.exported(r.count));
     } catch (e) { fail(e); }
   };
   const choice = (text: string, hint: string, filled: boolean) => h('button', { type: 'button', class: 'choice', onclick: () => void go(filled) }, h('b', {}, text), h('span', {}, hint));
-  const el = sheet(S.exportTitle, [h('p', { class: 'lead' }, n === 1 ? titleOf(chosen[0]!.path) : `${n} ${S.allTemplates.toLowerCase().replace('all ', '')}`), choice(S.exportKeep, S.exportKeepHint, false), choice(S.exportFill, S.exportFillHint, true)], []);
+  const about = h('small', {});
+  const formats = h('div', { class: 'seg', role: 'group', 'aria-label': S.fileFormat }, ...(['emltpl', 'oft', 'eml'] as const).map((f) => h('button', { type: 'button', 'data-format': f, onclick: () => choose(f) }, `.${f}`)));
+  const choose = (f: ExportFormat) => { format = f; about.textContent = S.formats[f]; formats.querySelectorAll<HTMLElement>('button').forEach((b) => { b.dataset.active = String(b.dataset.format === f); b.setAttribute('aria-pressed', b.dataset.active); }); };
+  choose(format);
+  const el = sheet(S.exportTitle, [h('p', { class: 'lead' }, n === 1 ? titleOf(chosen[0]!.path) : `${n} ${S.allTemplates.toLowerCase().replace('all ', '')}`), h('div', { class: 'field' }, h('div', { class: 'label' }, S.fileFormat), formats, about), choice(S.exportKeep, S.exportKeepHint, false), choice(S.exportFill, S.exportFillHint, true)], []);
 }
 
 async function openOutlook(): Promise<void> {
@@ -531,7 +537,7 @@ void (async () => {
   await startEditor(target, { change: () => { touch(); refreshInspector(); window.clearTimeout(codeTimer); codeTimer = window.setTimeout(refreshCode, 300); }, state: () => { refreshToolbar(); refreshInspector(); }, chip: editChip, svg: confirmSvg });
   ed.on('focus', () => { lastField = null; applyCode(); refreshCode(); });
   watchMouse();
-  startComponents(() => settings.language);
+  startComponents(() => ({ language: settings.language, font: settings.font, company: settings.values.find((v) => v.name === 'company_name')?.value.trim() ?? '' }));
   new ResizeObserver(drawFrames).observe(ed.getBody());
   ed.on('load ResizeWindow input', drawFrames);
   ed.on('mousedown', () => document.dispatchEvent(new MouseEvent('mousedown')));

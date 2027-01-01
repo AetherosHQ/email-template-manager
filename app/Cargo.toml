@@ -1,6 +1,6 @@
 [package]
 name = "email-template-manager"
-version = "0.5.0"
+version = "0.6.0"
 description = "Create, edit and organise Outlook email templates"
 authors = ["Hoang Huynh \"Aetheros\""]
 license = "MIT"
@@ -18,6 +18,7 @@ tauri-build = { version = "2", features = [] }
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 base64 = "0.22"
+cfb = "0.17"
 encoding_rs = "0.8"
 fontdb = { version = "0.23", default-features = false, features = ["fs", "memmap"] }
 notify = "8"
@@ -29,6 +30,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 trash = "5"
 unicode-normalization = "0.1"
+uuid = "1"
 
 [dev-dependencies]
 tiny_http = "0.12"

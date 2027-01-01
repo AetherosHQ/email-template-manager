@@ -1,6 +1,9 @@
 import type { Fields, FillReport, LibraryTree, Preset, Settings, TemplateDoc, TemplateEdit } from './types';
 
 /** Everything the window may ask for. The files side is in Rust (app/src/lib.rs); placeholders are filled here. */
+/** `.emltpl` opens in Outlook for Mac, `.oft` in Outlook for Windows, `.eml` in most mail apps. */
+export type ExportFormat = 'emltpl' | 'oft' | 'eml';
+
 export interface Api {
   tree(): Promise<LibraryTree>;
   search(query: string): Promise<string[]>;
@@ -28,7 +31,7 @@ export interface Api {
   importDialog(folder: string): Promise<Imported | null>;
   /** Dropped files: [path inside the drop, base64]. */
   importData(files: [string, string][], folder: string): Promise<Imported>;
-  exportItems(paths: string[], filled: boolean, answers: Record<string, string>): Promise<{ count: number } | null>;
+  exportItems(paths: string[], filled: boolean, answers: Record<string, string>, format: ExportFormat): Promise<{ count: number } | null>;
   report(paths: string[]): Promise<FillReport>;
   preview(path: string, answers: Record<string, string>): Promise<TemplateDoc>;
   openInOutlook(path: string, answers: Record<string, string>): Promise<'opened' | 'missing'>;

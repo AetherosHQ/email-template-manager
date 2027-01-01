@@ -21,6 +21,7 @@ const PAGE = `
   hr[data-mce-selected] { outline: 2px solid #e0068f !important; } img[data-mce-selected], table[data-mce-selected] { outline: none !important; }
   html > .frame { position: absolute; display: none; pointer-events: none; z-index: 9; box-sizing: border-box; outline: 2px solid #e0068f; } html > .frame.part { outline: 1px dashed #e0068f; background: rgba(224,6,143,.09); }
   html > .drop-line { position: absolute; display: none; height: 3px; background: #e0068f; pointer-events: none; z-index: 10; }
+  @media (max-width: 660px) { table.etm-wide, table.etm-band { width: 100% !important; } table.etm-band { table-layout: fixed !important; } td.etm-fill { width: auto !important; } td.etm-fill img { width: 100% !important; } }
   .mce-content-body div.mce-resizehandle { background: #e0068f !important; border-color: #fff !important; }`;
 
 /** The format and language stay in the tooltip, so labels keep short. */
@@ -110,6 +111,7 @@ export async function startEditor(target: HTMLElement, hooks: EditorHooks): Prom
         c.after(t);
         editor.selection.setCursorLocation(t, 1);
       }, true);
+      editor.on('ObjectResized', (e: { target: HTMLElement; width: number; height: number }) => { if (e.target.nodeName === 'IMG') sizeImage(e.target as HTMLImageElement, e.width, e.height); else if (e.target.nodeName === 'TABLE') fitTable(e.target as HTMLTableElement); });
       editor.on('input change undo redo ExecCommand ObjectResized SetContent TableModified', () => { if (!loading) hooks.change(); });
       editor.on('NodeChange SelectionChange undo redo', () => hooks.state());
       editor.on('click', (e: MouseEvent) => { const c = (e.target as Element).closest?.('.ph'); if (c) hooks.chip(c as HTMLElement); });
@@ -164,7 +166,7 @@ export function setDoc(doc: TemplateDoc, font: string, size: string): void {
   const d: Document = ed.getDoc();
   let css = d.getElementById('template-css');
   if (!css) { css = d.createElement('style'); css.id = 'template-css'; d.head.append(css); }
-  css.textContent = `body { font-family: ${font}; font-size: ${size}; }\n${doc.headStyles}`;
+  css.textContent = `body { font-family: ${font}; font-size: ${size}; }\n${doc.headStyles.replace(/\/\* fit \*\/[^]*?\/\* end fit \*\//g, '')}`;
   d.body.style.cssText = doc.bodyStyle;
   ed.setContent(clean(doc.body), { format: 'raw' });
   ed.undoManager.clear();
@@ -212,7 +214,22 @@ export function inlineFonts(): void {
 
 export function insertPicture(p: Picture): void {
   ed.focus();
-  ed.insertContent(`<img src="${p.src}" width="${p.width}" height="${p.height}" alt="">`);
+  ed.insertContent(`<img src="${p.src}" width="${p.width}" alt="" style="${FLUID(p.width)}">`);
+}
+const FLUID = (w: number) => `width: ${w}px; max-width: 100%; height: auto;`;
+/** A table about as wide as the message fits narrow windows. A smaller one keeps the width it was given. */
+export function fitTable(table: HTMLTableElement): void {
+  if (table.parentElement !== ed.getBody() || table.classList.contains('etm-band')) return;
+  const w = table.style.width || table.getAttribute('width') || '';
+  ed.dom.toggleClass(table, 'etm-wide', /^[\d.]+(px)?$/.test(w) && parseFloat(w) >= 480);
+  if (!table.className) table.removeAttribute('class');
+}
+/** Set the size of an image. One that keeps its shape gets no height, so that it is never stretched in a narrow window. */
+export function sizeImage(img: HTMLImageElement, w: number, h: number, shape = img.naturalHeight / img.naturalWidth): void {
+  [w, h] = [Math.max(1, Math.round(w)), Math.max(1, Math.round(h))];
+  const keeps = !img.closest('.etm-band') && Math.abs(h - w * shape) <= Math.max(1.5, h * 0.01);
+  ed.dom.setAttribs(img, { width: String(w), height: keeps ? null : String(h) });
+  ed.dom.setStyles(img, keeps ? { width: `${w}px`, 'max-width': '100%', height: 'auto' } : { width: '', 'max-width': '', height: '' });
 }
 export const selectedImage = (): HTMLImageElement | null => { const n = ed?.selection?.getNode(); return n?.nodeName === 'IMG' ? n : null; };
 export const change = (fn: () => void) => { ed.undoManager.transact(fn); ed.nodeChanged(); ed.dispatch('change'); };
@@ -265,7 +282,8 @@ export function spot(e?: MouseEvent): Spot {
     if (e ? e.clientY > t.top + 10 && e.clientY < t.bottom - 10 : !!up.querySelector('table')) return beside(n);
   }
 }
-export const roomAt = (at: Spot): number => Math.max(240, Math.min(600, Math.floor(inner(at.box))));
+/** A message is 600 pixels wide, also when the window shows it smaller. */
+export const roomAt = (at: Spot): number => (at.box === ed.getBody() ? 600 : Math.max(240, Math.min(600, Math.floor(inner(at.box)))));
 /** Add blocks at a place, with an empty line on both sides of a table, and put the caret after them. */
 export function insertBlock(html: string, at: Spot): void {
   const d: Document = ed.getDoc();
@@ -294,7 +312,7 @@ export function insertTable(rows: number, cols: number): void {
   const w = Math.floor(600 / cols);
   const cell = `<td style="width: ${w}px; border: 1px solid #999999; padding: 6px; vertical-align: top;" width="${w}"><br></td>`;
   ed.focus();
-  ed.insertContent(`<table style="border-collapse: collapse; width: ${w * cols}px;" width="${w * cols}" cellspacing="0" cellpadding="0" border="0"><tbody>${`<tr>${cell.repeat(cols)}</tr>`.repeat(rows)}</tbody></table><p><br></p>`);
+  ed.insertContent(`<table class="etm-wide" style="border-collapse: collapse; width: ${w * cols}px;" width="${w * cols}" cellspacing="0" cellpadding="0" border="0"><tbody>${`<tr>${cell.repeat(cols)}</tr>`.repeat(rows)}</tbody></table><p><br></p>`);
 }
 
 export const hasRemoteImages = (): boolean => /(?:src|background)\s*=\s*["']https?:|url\(\s*["']?https?:/i.test(ed.getContent());

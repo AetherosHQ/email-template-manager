@@ -42,7 +42,7 @@ export const api: Api = {
   undoTrash: () => native('undoTrash'),
   importDialog: (folder) => native('importDialog', folder),
   importData: (files, folder) => native('importData', files, folder),
-  exportItems: async (paths, fillIn, answers) => native('exportItems', paths, fillIn ? Object.fromEntries((await read(paths)).map(([p, f]) => [p, fill(f, answers)])) : null),
+  exportItems: async (paths, fillIn, answers, format) => native('exportItems', paths, fillIn ? Object.fromEntries((await read(paths)).map(([p, f]) => [p, fill(f, answers)])) : null, format),
   report: async (paths) => report([...new Set((await read(paths)).flatMap(([, f]) => findPlaceholders(...texts(f))))], context()),
   preview: async (p, answers) => native('preview', p, await filled(p, answers)),
   openInOutlook: async (p, answers) => native('openInOutlook', p, await filled(p, answers)),

@@ -1,24 +1,32 @@
 // The list of components in the sidebar, and the windows for the ones that hold data.
 import { button, field, h, iconButton, select, sheet, toast } from '../dom';
+import { addLogo, bandFont, hasLogo, lastLogo, loadLogos } from './band';
 import { change, ed, insertBlock, roomAt, spot, type Spot } from '../editor';
 import { thumb } from '../gallery';
-import { colour } from '../toolbar';
+import { colour, pickImage } from '../toolbar';
 import { S } from '../strings';
 import { build, GROUPS, iso, starting, today, type Component, type Editable, type Options, type Row, type Task } from './index';
 
 const COLOUR = 'component-colour';
 const THUMB = 310;
-let language = () => 'en';
+/** What the components take from the settings. */
+let own: () => { language: string; font: string; company: string } = () => ({ language: 'en', font: 'Arial, sans-serif', company: '' });
+const language = () => own().language;
+const context = (w: number) => ({ w, colour: accent, language: language(), company: own().company });
 let accent = '#333333';
 try { const saved = localStorage.getItem(COLOUR); if (saved && /^#[0-9a-f]{6}$/i.test(saved)) accent = saved; } catch { /* no storage */ }
 
 /** Add a component after the caret, or where it was dropped. */
 async function add(c: Component, at: Spot = spot()): Promise<void> {
   const w = roomAt(at);
-  if (!c.edit) { insertBlock(c.html({ w, colour: accent, language: language() }), at); return; }
-  const o = await ask(c.edit, starting(c.edit, accent), S.insert);
-  if (o) insertBlock(build(c.edit, w, language(), o), at);
+  if (!c.edit) { insertBlock(c.html(context(w)), at); return; }
+  const first = starting(c.edit, accent);
+  if (isBand(c.edit)) Object.assign(first, { text: own().company, logo: c.edit === 'header' ? lastLogo() : '' });
+  const o = await ask(c.edit, first, S.insert);
+  if (o) insertBlock(build(c.edit, w, language(), o) + (c.after?.(context(w)) ?? ''), at);
 }
+
+const isBand = (k: Editable) => k === 'header' || k === 'footer';
 
 /* ── The list ── */
 let dragged: Component | null = null;
@@ -45,9 +53,10 @@ function card(c: Component): HTMLElement {
     onclick: () => void add(c),
     ondragstart: (e: DragEvent) => { dragged = c; e.dataTransfer?.setData('application/x-component', c.name); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; },
     ondragend: () => { dragged = null; mark(null); } },
-    thumb(c.html({ w: THUMB, colour: accent, language: language() }), '', THUMB + 40), h('span', {}, c.name));
+    thumb(c.html(context(THUMB)), '', THUMB + 40), h('span', {}, c.name));
 }
 export function drawComponents(): void {
+  bandFont(own().font);
   tint.replaceChildren(h('small', {}, S.componentColour), colour(S.componentColour, accent, (c) => { accent = c || '#333333'; try { localStorage.setItem(COLOUR, accent); } catch { /* no storage */ } drawComponents(); }));
   list.replaceChildren(...GROUPS.map((g) => h('div', { class: 'part-group' }, h('div', { class: 'cap' }, g.name), h('div', { class: 'part-grid' }, ...g.items.map(card)))), h('p', { class: 'note', hidden: true }, S.noResults));
   filter();
@@ -65,8 +74,9 @@ function mark(at: Spot | null): void {
   const left = b.left + parseFloat(cs.paddingLeft);
   Object.assign(bar.style, { left: `${left + win.scrollX}px`, width: `${Math.min(600, b.right - parseFloat(cs.paddingRight) - left)}px`, top: `${(at.before ? r.top - 3 : r.bottom + 1) + win.scrollY}px` });
 }
-export function startComponents(lang: () => string): void {
-  language = lang;
+export function startComponents(get: typeof own): void {
+  own = get;
+  void loadLogos();
   const over = (e: DragEvent) => { if (!dragged) return; e.preventDefault(); e.stopImmediatePropagation(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; mark(spot(e)); };
   ed.on('dragenter', over, true);
   ed.on('dragover', over, true);
@@ -75,7 +85,7 @@ export function startComponents(lang: () => string): void {
 }
 
 /* ── Components with data ── */
-const NAMES: Record<Editable, string> = { calendar: S.calendar, gantt: S.gantt, bars: S.barChart, progress: S.progress };
+const NAMES: Record<Editable, string> = { calendar: S.calendar, gantt: S.gantt, bars: S.barChart, progress: S.progress, header: S.header, footer: S.footer };
 /** The component around a table, when it can be changed in its own window. */
 export function componentOf(t: HTMLElement): { table: HTMLTableElement; kind: Editable; name: string } | null {
   const el = t.closest<HTMLTableElement>('table[data-component]');
@@ -90,7 +100,8 @@ export async function editComponent(t: HTMLElement): Promise<void> {
   const o = await ask(c.kind, now, S.apply);
   if (!o) return;
   if (!c.table.isConnected) { toast(S.failed); return; }
-  const width = Math.max(240, c.table.offsetWidth);
+  // In a narrow window the table is drawn smaller than it is.
+  const width = Math.max(240, parseFloat(c.table.style.width) && !c.table.style.width.includes('%') ? parseFloat(c.table.style.width) : c.table.offsetWidth);
   change(() => {
     const holder = ed.getDoc().createElement('div') as HTMLElement;
     holder.innerHTML = build(c.kind, width, language(), o);
@@ -106,7 +117,8 @@ function ask(kind: Editable, o: Options, action: string): Promise<Options | null
     let result: Options | null = null;
     let tint = o.colour;
     const swatch = h('div', {});
-    const paint = () => swatch.replaceChildren(colour(S.colour, tint, (c) => { tint = c || tint; paint(); }));
+    let changed = () => {};
+    const paint = () => swatch.replaceChildren(colour(S.colour, tint, (c) => { tint = c || tint; paint(); changed(); }));
     paint();
     const body = h('div', { class: 'data-rows' });
     let read: () => Options | null;
@@ -120,7 +132,20 @@ function ask(kind: Editable, o: Options, action: string): Promise<Options | null
       body.append(holder, h('div', { class: 'row' }, button(S.addRow, () => { if (all.length < 40) { const i = put(fresh()); i[0]!.focus(); i[0]!.scrollIntoView({ block: 'nearest' }); } }, { icon: 'plus', kind: 'ghost' })));
       return all;
     };
-    if (kind === 'calendar') {
+    if (isBand(kind)) {
+      const first = text(o.text ?? '', S.bandText), second = text(o.second ?? '', S.bandSecond);
+      let logo = o.logo && hasLogo(o.logo) ? o.logo : '';
+      const view = h('div', { class: 'band-view' }), choose = h('div', { class: 'row' });
+      const now = (): Options => ({ colour: tint, text: first.value, second: second.value, logo });
+      changed = () => { bandFont(own().font); view.innerHTML = build(kind, 520, language(), now()); };
+      const logoRow = () => choose.replaceChildren(button(logo ? S.changeLogo : S.addLogo, () => pickImage((p) => { void addLogo(p.src).then((id) => { logo = id; logoRow(); changed(); }).catch(() => toast(S.badImage)); }), { icon: 'image' }), ...(logo ? [button(S.removeLogo, () => { logo = ''; logoRow(); changed(); }, { kind: 'ghost' })] : []));
+      first.addEventListener('input', () => changed());
+      second.addEventListener('input', () => changed());
+      logoRow();
+      changed();
+      body.append(view, field(S.bandText, first, S.bandHint), field(S.bandSecond, second), field(S.logo, choose, o.logo && !logo ? S.logoElsewhere : undefined));
+      read = () => { if (!first.value.trim() && !logo) { first.focus(); return null; } return now(); };
+    } else if (kind === 'calendar') {
       const month = select(Array.from({ length: 12 }, (_, i) => { let n: string; try { n = new Intl.DateTimeFormat(language(), { month: 'long' }).format(new Date(2023, i, 1)); } catch { n = String(i + 1); } return [String(i + 1), n.charAt(0).toUpperCase() + n.slice(1)] as [string, string]; }), String(o.month), () => {}, S.builtIn.month!);
       const year = h('input', { class: 'input', type: 'number', min: 1970, max: 2200, value: String(o.year), 'aria-label': S.builtIn.year! });
       const marked = text(o.marked ?? '', S.markedDays);
@@ -139,7 +164,7 @@ function ask(kind: Editable, o: Options, action: string): Promise<Options | null
     }
     const ok = () => { const r = read(); if (r) { result = r; el.close(); } };
     body.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).nodeName === 'INPUT') { e.preventDefault(); ok(); } });
-    const el = sheet(NAMES[kind], [body, field(S.colour, swatch), action === S.apply ? h('small', {}, S.componentRedraw) : null], [button(S.cancel, () => el.close(), { kind: 'ghost' }), button(action, ok, { kind: 'primary' })], { class: 'data', onclose: () => done(result) });
+    const el = sheet(NAMES[kind], [body, field(S.colour, swatch), action === S.apply && !isBand(kind) ? h('small', {}, S.componentRedraw) : null], [button(S.cancel, () => el.close(), { kind: 'ghost' }), button(action, ok, { kind: 'primary' })], { class: 'data', onclose: () => done(result) });
     body.querySelector<HTMLElement>('input, select')?.focus();
   });
 }

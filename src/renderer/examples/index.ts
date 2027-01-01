@@ -1,5 +1,6 @@
 // The ten templates a person can start from. Everything here is invented.
 // Outlook for Windows draws with Word's engine: tables with widths, solid colours, and a font on every cell.
+// The rules for narrow windows, photos and dark mode are in components/index.ts.
 import autumn from './autumn.png';
 import winter from './winter.png';
 
@@ -14,17 +15,18 @@ interface Look { font?: string; size?: number; color?: string; bold?: boolean; a
 const look = (l: Look) => `font-family: ${l.font ?? ARIAL}; font-size: ${l.size ?? 11}pt; color: ${l.color ?? '#222222'};${l.bold ? ' font-weight: bold;' : ''}${l.align ? ` text-align: ${l.align};` : ''} line-height: ${l.line ?? 1.5};`;
 const p = (text: string, l: Look = {}, after = 12) => `<p style="margin: 0 0 ${after}px; ${look(l)}">${text}</p>`;
 
-interface Cell extends Look { w?: number; pad?: string; fill?: string; edge?: string; span?: number; top?: boolean }
-const td = (inner: string, c: Cell = {}) => `<td${c.w ? ` width="${c.w}"` : ''}${c.span ? ` colspan="${c.span}"` : ''}${c.fill ? ` bgcolor="${c.fill}"` : ''}${c.align ? ` align="${c.align}"` : ''} valign="${c.top === false ? 'middle' : 'top'}" style="${c.w ? `width: ${c.w}px; ` : ''}padding: ${c.pad ?? '0'};${c.fill ? ` background-color: ${c.fill};` : ''}${c.edge ? ` ${c.edge};` : ''} ${look(c)}">${inner || '&nbsp;'}</td>`;
+interface Cell extends Look { w?: number; pad?: string; fill?: string; edge?: string; span?: number; top?: boolean; cls?: string }
+const td = (inner: string, c: Cell = {}) => `<td${c.cls ? ` class="etm-${c.cls}"` : ''}${c.w ? ` width="${c.w}"` : ''}${c.span ? ` colspan="${c.span}"` : ''}${c.fill ? ` bgcolor="${c.fill}"` : ''}${c.align ? ` align="${c.align}"` : ''} valign="${c.top === false ? 'middle' : 'top'}" style="${c.w ? `width: ${c.w}px; ` : ''}padding: ${c.pad ?? '0'};${c.fill ? ` background-color: ${c.fill};` : ''}${c.edge ? ` ${c.edge};` : ''} ${look(c)}">${inner || '&nbsp;'}</td>`;
 const tr = (...cells: string[]) => `<tr>${cells.join('')}</tr>`;
-const table = (w: number, ...rows: string[]) => `<table width="${w}" cellspacing="0" cellpadding="0" border="0" style="width: ${w}px; border-collapse: collapse;"><tbody>${rows.join('')}</tbody></table>`;
+const table = (w: number, ...rows: string[]) => `<table class="etm-wide" width="${w}" cellspacing="0" cellpadding="0" border="0" style="width: ${w}px; border-collapse: collapse;"><tbody>${rows.join('')}</tbody></table>`;
 const gap = (h = 16) => `<p style="margin: 0; font-family: ${ARIAL}; font-size: ${Math.round(h * 0.6)}pt; line-height: 1;">&nbsp;</p>`;
 const button = (text: string, fill: string, l: Look = {}) => `<table cellspacing="0" cellpadding="0" border="0"${l.align ? ` align="${l.align}"` : ''} style="border-collapse: collapse;"><tbody>${tr(td(`<a href="https://example.com" style="color: ${l.color ?? '#ffffff'}; text-decoration: none;">${text}</a>`, { fill, pad: '11px 24px', bold: true, color: '#ffffff', ...l, align: 'center' }))}</tbody></table>`;
+const photo = (src: string, alt: string) => `<img src="${src}" alt="${alt}" width="600" border="0" style="display: block; width: 600px; max-width: 100%; height: auto;">`;
 const line = (color: string, side = 'bottom', w = 1) => `border-${side}: ${w}px solid ${color}`;
 
 const invoice = (): string => {
   const ink = '#12355b';
-  const head = (t: string, w: number, align?: 'right') => td(t, { w, align, pad: '9px 12px', fill: ink, color: '#ffffff', bold: true, size: 10 });
+  const head = (t: string, w: number, align?: 'right') => td(t, { w, align, pad: '9px 12px', edge: line(ink, 'bottom', 2), color: ink, bold: true, size: 10 });
   const row = (what: string, n: string, price: string, sum: string) => tr(...[what, n, price, sum].map((t, i) => td(t, { pad: '10px 12px', edge: line('#d5dde6'), align: i ? 'right' : undefined, size: 10 })));
   const total = (t: string, v: string, strong = false) => tr(td('', { span: 2 }), td(t, { align: 'right', pad: '7px 12px', bold: strong, size: strong ? 12 : 10, color: ink }), td(v, { align: 'right', pad: '7px 12px', bold: strong, size: strong ? 12 : 10, color: ink, ...(strong ? { edge: line(ink, 'top', 2) } : {}) }));
   return table(600, tr(td('{{company_name}}<br><span style="font-size: 9pt; font-weight: normal; color: #5b6b7c;">VAT {{vat_number}}</span>', { w: 340, bold: true, size: 13, color: ink }), td('Invoice {{invoice_number}}<br><span style="font-size: 9pt; color: #5b6b7c;">{{today}}</span>', { w: 260, align: 'right', size: 13, color: ink })))
@@ -42,10 +44,10 @@ const reminder = (): string => {
 
 const quote = (): string => {
   const green = '#1f5c4a';
-  const option = (name: string, price: string, items: string[], main: boolean) => td(p(name, { bold: true, size: 12, color: main ? '#ffffff' : green }, 4) + p(price, { font: GEORGIA, size: 22, color: main ? '#ffffff' : '#1c2b26', line: 1.2 }, 10) + items.map((t, i) => p(t, { size: 10, color: main ? '#dcebe5' : '#46554f' }, i === items.length - 1 ? 0 : 5)).join(''), { w: 280, pad: '20px', fill: main ? green : '#eaf2ee' });
+  const option = (name: string, price: string, items: string[], main: boolean) => td(p(name, { bold: true, size: 12, color: green }, 4) + p(price, { font: GEORGIA, size: 22, color: '#1c2b26', line: 1.2 }, 10) + items.map((t, i) => p(t, { size: 10, color: '#46554f' }, i === items.length - 1 ? 0 : 5)).join(''), { w: 280, pad: '20px', cls: 'stack', edge: `border: ${main ? 2 : 1}px solid ${main ? '#3f8a72' : '#c9d8d1'}` });
   return p('A proposal for {{client_company}}', { font: GEORGIA, size: 22, color: green, line: 1.25 }, 6) + p('{{today:d MMMM yyyy}}, valid until {{today+30:d MMMM yyyy}}', { size: 9.5, color: '#6a7771' }, 20)
     + p('Dear {{recipient_name}},') + p('thank you for the conversation. You asked for a new website that your team can keep up to date alone. We suggest one of these two ways to get there.', {}, 18)
-    + table(580, tr(option('Essential', '€ 4,800', ['Up to 8 pages', 'Editing course for 2 people', 'Ready in 5 weeks'], false), td('', { w: 20 }), option('Complete', '€ 7,900', ['Up to 20 pages, 2 languages', 'Texts and photographs', 'Ready in 8 weeks'], true)))
+    + table(580, tr(option('Essential', '€ 4,800', ['Up to 8 pages', 'Editing course for 2 people', 'Ready in 5 weeks'], false), td('', { w: 20, cls: 'gap' }), option('Complete', '€ 7,900', ['Up to 20 pages, 2 languages', 'Texts and photographs', 'Ready in 8 weeks'], true)))
     + gap() + p('Half is due at the start and half on delivery. Prices exclude VAT.') + p('To go ahead, reply with the option you prefer and we will send the agreement.') + p('Kind regards,<br>{{sender_name}}<br>{{company_name}}', {}, 0);
 };
 
@@ -70,15 +72,15 @@ const update = (): string => {
 
 const newsletter = (): string => {
   const brick = '#b5452c';
-  const story = (title: string, text: string) => td(p(title, { font: GEORGIA, size: 14, color: '#2a1a14', line: 1.3 }, 6) + p(text, { size: 10, color: '#574740' }, 8) + p(`<a href="https://example.com" style="color: ${brick};">Read more</a>`, { size: 10 }, 0), { w: 260 });
-  return table(600, tr(td('{{company_name}}', { pad: '0 0 12px', font: GEORGIA, size: 13, color: '#2a1a14' }), td('{{month}} {{year}}', { pad: '0 0 12px', align: 'right', size: 10, color: '#8a766d', top: false })), tr(td(`<img src="${autumn}" alt="Hills in autumn" width="600" height="240" style="display: block;">`, { span: 2 })),
+  const story = (title: string, text: string) => td(p(title, { font: GEORGIA, size: 14, color: '#2a1a14', line: 1.3 }, 6) + p(text, { size: 10, color: '#574740' }, 8) + p(`<a href="https://example.com" style="color: ${brick};">Read more</a>`, { size: 10 }, 0), { w: 260, cls: 'stack' });
+  return table(600, tr(td('{{company_name}}', { pad: '0 0 12px', font: GEORGIA, size: 13, color: '#2a1a14' }), td('{{month}} {{year}}', { pad: '0 0 12px', align: 'right', size: 10, color: '#8a766d', top: false })), tr(td(photo(autumn, 'Autumn hills'), { span: 2 })),
     tr(td(p('A new season in the workshop', { font: GEORGIA, size: 24, color: '#2a1a14', line: 1.2 }, 10) + p('We moved to a larger space, welcomed two new colleagues and finished the project we told you about in spring. Here is what comes next.', { color: '#574740' }, 18) + button('See the new workshop', brick), { span: 2, pad: '26px 30px 28px', fill: '#fbf1ea' })))
-    + gap(24) + table(600, tr(td('', { w: 30 }), story('Open day on Saturday', 'Come and see how we work, from 10:00 to 16:00. Coffee is on us.'), td('', { w: 20 }), story('Three tips for the cold months', 'Small checks that take ten minutes and avoid a repair in January.'), td('', { w: 30 })))
+    + gap(24) + table(600, tr(td('', { w: 30 }), story('Open day on Saturday', 'Come and see how we work, from 10:00 to 16:00. Coffee is on us.'), td('', { w: 20, cls: 'gap' }), story('Three tips for the cold months', 'Small checks that take ten minutes and avoid a repair in January.'), td('', { w: 30 })))
     + gap(24) + table(600, tr(td('You receive this message because you are a customer of {{company_name}}. Reply with "stop" and we will not write again.', { pad: '14px 30px', edge: line('#eadbd2', 'top'), size: 8.5, color: '#8a766d' })));
 };
 
 const welcome = (): string => {
-  const step = (n: string, title: string, text: string) => tr(td(n, { w: 48, pad: '12px 0', fill: '#0a7c86', align: 'center', color: '#ffffff', bold: true, size: 16, font: TREBUCHET, edge: line('#ffffff', 'bottom', 4) }), td(p(title, { font: TREBUCHET, bold: true, size: 11.5, color: '#063f45' }, 2) + p(text, { font: TREBUCHET, size: 10.5, color: '#37565a' }, 0), { w: 512, pad: '12px 18px', fill: '#e8f5f6', edge: line('#ffffff', 'bottom', 4) }));
+  const step = (n: string, title: string, text: string) => tr(td(n, { w: 48, pad: '12px 0', align: 'center', color: '#0a7c86', bold: true, size: 20, font: TREBUCHET, edge: line('#ffffff', 'bottom', 4) }), td(p(title, { font: TREBUCHET, bold: true, size: 11.5, color: '#063f45' }, 2) + p(text, { font: TREBUCHET, size: 10.5, color: '#37565a' }, 0), { w: 512, pad: '12px 18px', fill: '#e8f5f6', edge: line('#ffffff', 'bottom', 4) }));
   const t = { font: TREBUCHET };
   return p('Welcome, {{recipient_name}}', { ...t, bold: true, size: 22, color: '#0a7c86', line: 1.25 }, 12) + p('we are glad to start working with you. This is what happens in the first two weeks.', t, 18)
     + table(560, step('1', 'A call to get to know each other', 'Thirty minutes, by {{today+3}}. We agree on goals and dates.'), step('2', 'Access for your team', 'Send us the names and addresses, and everyone receives an invitation.'), step('3', 'The first result', 'By {{today+14}} you have something real to try and to comment on.'))
@@ -94,14 +96,14 @@ const event = (): string => {
 
 const greetings = (): string => {
   const g: Look = { font: GEORGIA, align: 'center', color: '#dfe7f2' };
-  return table(600, tr(td(`<img src="${winter}" alt="Snowy hills at night" width="600" height="300" style="display: block;">`, {})),
+  return table(600, tr(td(photo(winter, 'Winter night'), {})),
     tr(td(p('Season\u2019s greetings', { ...g, size: 28, color: '#ffffff', line: 1.2 }, 14) + p('Dear {{recipient_name}},', { ...g, size: 12.5 }, 10) + p('thank you for the trust and the good company in {{year}}. We wish you quiet days, and a new year with room for the things that matter to you.', { ...g, size: 12.5, line: 1.6 }, 22) + p('{{sender_name}}<br>and everyone at {{company_name}}', { ...g, size: 11, color: '#a9bbd3' }, 0), { pad: '30px 70px 40px', fill: '#14284b', align: 'center' })));
 };
 
 const closed = (): string => {
-  const box = (a: string, b: string, fill: string, color: string) => td(p(a, { size: 10, color }, 4) + p(b, { bold: true, size: 17, color, line: 1.3 }, 0), { w: 270, pad: '20px 22px', fill });
+  const box = (a: string, b: string, fill: string, color: string) => td(p(a, { size: 10, color }, 4) + p(b, { bold: true, size: 17, color, line: 1.3 }, 0), { w: 270, pad: '20px 22px', fill, cls: 'stack' });
   return p('Our office will be closed', { bold: true, size: 20, color: '#7a1f3d', line: 1.3 }, 14) + p('Dear customers,') + p('we are taking a short break. Orders that reach us before we close leave on the same day.', {}, 18)
-    + table(560, tr(box('Closed from', '{{closed_from}}', '#7a1f3d', '#ffffff'), td('', { w: 20 }), box('Back on', '{{back_on}}', '#f6e3e9', '#7a1f3d')))
+    + table(560, tr(box('Closed from', '{{closed_from}}', '#7a1f3d', '#ffffff'), td('', { w: 20, cls: 'gap' }), box('Back on', '{{back_on}}', '#f6e3e9', '#7a1f3d')))
     + gap() + p('For urgent matters call {{emergency_phone}}. We answer all other messages, in the order they arrive, when we are back.') + p('Thank you for your patience,<br>{{company_name}}', {}, 0);
 };
 

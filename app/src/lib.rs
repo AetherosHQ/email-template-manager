@@ -1,6 +1,8 @@
 //! Everything the window may ask for. The window sends a method name and its arguments; `Core` answers.
 pub mod library;
 pub mod mime;
+pub mod oft;
+pub mod plain;
 
 use base64::Engine;
 use library::{EXT, Library, safe_name};
@@ -143,9 +145,17 @@ impl Core {
             "exportItems" => {
                 let (paths, filled): (Vec<String>, Option<HashMap<String, Fields>>) = (arg(&args, 0)?, arg(&args, 1)?);
                 let list = lib().within(&paths)?;
-                let bytes = |p: &str| -> Result<Vec<u8>> { match filled.as_ref().and_then(|f| f.get(p)) { Some(f) => Ok(mime::build(&mime::Mail { fields: f.clone(), ..lib().mail(p)? })), None => lib().raw(p) } };
+                let kind = match args[2].as_str() { Some("eml") => ".eml", Some("oft") => ".oft", _ => EXT };
+                let bytes = |p: &str| -> Result<Vec<u8>> {
+                    let filled = filled.as_ref().and_then(|f| f.get(p));
+                    if filled.is_none() && kind != ".oft" { return lib().raw(p); }
+                    let mut mail = lib().mail(p)?;
+                    if let Some(f) = filled { mail.fields = f.clone(); }
+                    if kind == ".oft" { oft::build(&mail) } else { Ok(mime::build(&mail)) }
+                };
+                let renamed = |p: &str| format!("{}{kind}", if library::has_ext(p, EXT) { &p[..p.len() - EXT.len()] } else { p });
                 if list.len() == 1 && paths[0] == list[0] {
-                    let Some(to) = host.save_file(base_name(&list[0])) else { return Ok(Value::Null) };
+                    let Some(to) = host.save_file(&renamed(base_name(&list[0]))) else { return Ok(Value::Null) };
                     fs::write(to, bytes(&list[0])?)?;
                 } else {
                     let Some(dir) = host.pick_folder("Export templates to a folder", None) else { return Ok(Value::Null) };
@@ -154,7 +164,7 @@ impl Core {
                     let out = unique(&dir, if from.is_empty() { "Outlook templates" } else { base_name(from) });
                     fs::create_dir_all(&out)?;
                     for p in &list {
-                        let to = out.join(p.strip_prefix(from).unwrap_or(p).trim_start_matches('/'));
+                        let to = out.join(renamed(p.strip_prefix(from).unwrap_or(p).trim_start_matches('/')));
                         if let Some(d) = to.parent() { fs::create_dir_all(d)?; }
                         fs::write(to, bytes(p)?)?;
                     }

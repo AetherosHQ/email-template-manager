@@ -30,7 +30,7 @@ impl Host for Desktop {
         if let Some(s) = start { d = d.set_directory(s); }
         d.blocking_pick_folder()?.into_path().ok()
     }
-    fn save_file(&self, name: &str) -> Option<PathBuf> { if Self::test() { return Self::stub("folder").map(|p| p.join(name)); } let ext = name.rsplit('.').next().unwrap_or_default(); self.app.dialog().file().set_title(if ext == "emltpl" { "Save template" } else { "Save image" }).set_file_name(name).add_filter(if ext == "emltpl" { "Email template" } else { "Image" }, &[ext]).blocking_save_file()?.into_path().ok() }
+    fn save_file(&self, name: &str) -> Option<PathBuf> { if Self::test() { return Self::stub("folder").map(|p| p.join(name)); } let ext = name.rsplit('.').next().unwrap_or_default(); let template = ["emltpl", "eml", "oft"].contains(&ext); self.app.dialog().file().set_title(if template { "Save template" } else { "Save image" }).set_file_name(name).add_filter(if template { "Email template" } else { "Image" }, &[ext]).blocking_save_file()?.into_path().ok() }
     fn copy_image(&self, width: usize, height: usize, rgba: Vec<u8>) -> Result<()> { Ok(arboard::Clipboard::new()?.set_image(arboard::ImageData { width, height, bytes: rgba.into() })?) }
     fn trash(&self, path: &Path) -> Result<()> {
         #[allow(unused_mut)]

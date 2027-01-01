@@ -49,6 +49,8 @@ export interface CustomValue {
   ask: boolean;
 }
 
+export interface OwnColour { name: string; colour: string }
+
 export interface Settings {
   library: string;
   theme: 'system' | 'dark' | 'light';
@@ -56,7 +58,8 @@ export interface Settings {
   language: string;
   font: string;
   fontSize: string;
-  colours: string[];
+  /** The person's own colours. */
+  colours: OwnColour[];
   values: CustomValue[];
   /** Examples that come with the app and were removed from the window for a new template. */
   hiddenExamples: string[];

@@ -122,7 +122,7 @@ await step('tables: insert, rows, columns, merge, split, cell settings', async (
 });
 await step('table sidebar: size, position, spacing, rows and columns of cells, outer tables', async () => {
   const t = f.locator('table').first(), css = (el, p) => el.evaluate((e, p) => e.style.getPropertyValue(p), p);
-  await put('Table width', 500); assert.equal(await css(t, 'width'), '500px'); assert.equal(await t.getAttribute('width'), '500'); assert.ok(Math.abs(await t.evaluate((e) => e.offsetWidth) - 500) < 3);
+  await put('Table width', 500); assert.equal(await css(t, 'width'), '500px'); assert.equal(await t.getAttribute('width'), '500'); assert.ok(await t.evaluate((e) => e.offsetWidth <= 502));
   await w.selectOption('.inspector [aria-label="Unit"]', '%'); await sleep(120); assert.equal(await css(t, 'width'), '100%'); assert.match(await f.locator('td').first().getAttribute('width'), /%/);
   await w.selectOption('.inspector [aria-label="Unit"]', 'px'); await sleep(120); await put('Table width', 560);
   await side('Table position').locator('[aria-label="Centre"]').click(); await sleep(120); assert.equal(await t.getAttribute('align'), 'center'); await side('Table position').locator('[aria-label="Left"]').click(); await sleep(120); assert.equal(await t.getAttribute('align'), null);
@@ -155,7 +155,7 @@ await step('images: SVG conversion, size, description, embedding', async () => {
   await caretEnd();
   const [chooser] = await Promise.all([w.waitForEvent('filechooser'), tool('Insert image')]); await chooser.setFiles(svg);
   await w.waitForSelector('dialog .picture img'); await shot('svg'); await w.fill('dialog input[type=number]', '160'); await w.click('dialog .primary');
-  const img = f.locator('img').first(); await img.waitFor(); assert.equal(await img.evaluate((i) => i.decode().then(() => `${i.naturalWidth}x${i.naturalHeight}`)), '1200x600'); assert.equal(await img.getAttribute('height'), '80');
+  const img = f.locator('img').first(); await img.waitFor(); assert.equal(await img.evaluate((i) => i.decode().then(() => `${i.naturalWidth}x${i.naturalHeight}`)), '1200x600'); assert.equal(await img.getAttribute('height'), null); assert.ok(Math.abs(await img.evaluate((i) => i.offsetWidth / i.offsetHeight) - 2) < 0.03);
   await img.click(); await sleep(150); assert.equal(await f.locator('.mce-resizehandle').count(), 4); await put('Description', 'Company logo'); await shot('image');
   // An arrow over the image, selected or not, and the text cursor over text.
   const cursor = (l) => l.evaluate((e) => getComputedStyle(e).cursor); assert.equal(await cursor(img), 'default'); assert.match(await cursor(f.locator('td').first()), /text|auto/);
@@ -163,7 +163,7 @@ await step('images: SVG conversion, size, description, embedding', async () => {
 });
 await step('image sidebar: size, position, border, link, replace, download, copy, handles', async () => {
   const img = f.locator('img').first(), at = (n) => img.getAttribute(n), css = (p) => img.evaluate((e, p) => e.style.getPropertyValue(p), p);
-  await put('Image width', 200); assert.deepEqual([await at('width'), await at('height')], ['200', '100']); await put('Image height', 80); assert.equal(await at('width'), '160');
+  await put('Image width', 200); assert.deepEqual([await at('width'), await at('height'), await css('height')], ['200', null, 'auto']); await put('Image height', 80); assert.equal(await at('width'), '160');
   await press('Keep proportions'); await put('Image height', 120); assert.equal(await at('width'), '160'); await put('Image height', 80); await press('Keep proportions');
   await side('Line width').fill('2'); await side('Line width').press('Enter'); await sleep(120); assert.match(await at('style'), /border: 2px solid/); await put('Rounded corners', 8); assert.equal(await css('border-radius'), '8px'); await put('Line width', 0); await put('Rounded corners', 0); assert.doesNotMatch(await at('style') ?? '', /2px|8px/);
   await w.selectOption('.inspector [aria-label="Text wrap"]', 'left'); await sleep(120); assert.equal(await at('align'), 'left'); assert.equal(await css('margin-right'), '12px'); await w.selectOption('.inspector [aria-label="Text wrap"]', 'none'); await sleep(120); assert.equal(await at('align'), null);
@@ -173,7 +173,7 @@ await step('image sidebar: size, position, border, link, replace, download, copy
   await press('Copy'); await w.waitForSelector('.toast:has-text("Image copied")');
   if (real) { const n = await f.locator('img').count(); await caretEnd(); await w.keyboard.press('Control+v'); await sleep(900); assert.equal(await f.locator('img').count(), n + 1); await tool('Undo'); await img.click(); await sleep(150); }
   const other = path.join(root, 'wide.svg'); writeFileSync(other, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100"><rect width="400" height="100" fill="#13014e"/></svg>');
-  const [chooser] = await Promise.all([w.waitForEvent('filechooser'), press('Replace')]); await chooser.setFiles(other); await w.waitForSelector('dialog .picture img'); await w.click('dialog .primary'); await sleep(250); assert.deepEqual([await at('width'), await at('height'), await at('alt')], ['160', '40', 'Company logo']);
+  const [chooser] = await Promise.all([w.waitForEvent('filechooser'), press('Replace')]); await chooser.setFiles(other); await w.waitForSelector('dialog .picture img'); await w.click('dialog .primary'); await sleep(250); assert.deepEqual([await at('width'), await at('height'), await at('alt')], ['160', null, 'Company logo']);
   await w.waitForSelector('.toast', { state: 'detached' }); const h = await f.locator('#mceResizeHandlese').boundingBox(); await w.mouse.move(h.x + 3, h.y + 3); await w.mouse.down(); await w.mouse.move(h.x + 83, h.y + 23, { steps: 8 }); await w.mouse.up(); await sleep(200); assert.ok(Math.abs(Number(await at('width')) - 240) < 6, await at('width')); assert.equal(await side('Image width').inputValue(), await at('width'));
   await tool('Undo'); await tool('Undo'); await saved(); assert.match(html(T), /<a href="https:\/\/example\.com\/logo"[^>]*><img/); assert.doesNotMatch(html(T), /class="frame|data-mce|blob:/);
 });
@@ -223,6 +223,8 @@ await step('import, search, export', async () => {
   assert.equal(raw('Pack/Sub/Feste.emltpl'), m); await caretEnd(); await w.keyboard.type('!'); await saved(); assert.match(raw('Pack/Sub/Feste.emltpl'), /X-Priority: 1/); assert.match(raw('Pack/Sub/Feste.emltpl'), /UERG/); assert.match(html('Pack/Sub/Feste.emltpl'), /<p style="font-family: Verdana/);
   await w.fill('[aria-label="Search templates"]', 'auguri feste'); await w.waitForTimeout(300); assert.equal(await w.locator('.item').count(), 1); await w.fill('[aria-label="Search templates"]', ''); await w.waitForTimeout(300); assert.equal(await w.locator('.item').count(), 1);
   const out = path.join(root, 'Out'); mkdirSync(out); await stub({ folder: out }); await w.click('.folder:has-text("Pack")', { button: 'right' }); await shot('menu'); await menuPick('Export'); await w.click('dialog >> text=Keep placeholders'); await w.waitForSelector('.toast:has-text("exported")'); assert.ok(existsSync(path.join(out, 'Pack/Sub/Feste.emltpl')));
+  for (const f of ['oft', 'eml']) { await w.waitForSelector('.toast', { state: 'detached', timeout: 15000 }); await w.click('.folder:has-text("Pack")', { button: 'right' }); await menuPick('Export'); await w.click(`dialog [data-format="${f}"]`); if (f === 'oft') await shot('export'); await w.click('dialog >> text=Keep placeholders'); await w.waitForSelector('.toast:has-text("exported")'); }
+  const made = (ext) => readFileSync(path.join(out, readdirSync(out, { recursive: true }).find((n) => n.endsWith(`Feste.${ext}`)))); assert.equal(made('oft').subarray(0, 4).toString('hex'), 'd0cf11e0'); assert.match(made('eml').toString(), /MIME-Version|Content-Type/i);
 });
 await step('rename, duplicate, drag to folder, delete, undo', async () => {
   await w.click('.folder >> nth=0'); await w.click('.item:has-text("Feste")', { button: 'right' }); await menuPick('Duplicate'); await w.waitForSelector('.doc-title:has-text("Feste copy")');
@@ -250,7 +252,7 @@ await step('new template from an example', async () => {
   await w.click('.folder >> nth=0'); await w.click('.actions >> text=New template'); await w.waitForSelector('.gallery'); assert.equal(await w.locator('.example').count(), 11); await sleep(300); await shot('gallery');
   await w.click('.example:has-text("Newsletter")'); assert.equal(await w.inputValue('.gallery .input'), 'Newsletter'); await w.keyboard.press('ArrowRight'); assert.equal(await w.inputValue('.gallery .input'), 'Event invitation'); await w.keyboard.press('ArrowLeft');
   await w.fill('.gallery .input', 'My news'); await w.click('.example:has-text("Newsletter")'); assert.equal(await w.inputValue('.gallery .input'), 'My news'); await w.click('.gallery .primary');
-  await w.waitForSelector('.doc-title:has-text("My news")'); await f.locator('img[alt="Hills in autumn"]').waitFor(); await shot('example');
+  await w.waitForSelector('.doc-title:has-text("My news")'); await f.locator('img[alt="Autumn hills"]').waitFor(); await shot('example');
   const file = raw('My news.emltpl'); assert.match(file, /Content-Type: image\/png/i); assert.match(file, /X-Unsent: 1/); assert.match(file, /\{\{company_name\}\}/); assert.match(file, /cid:/);
   assert.equal(await w.inputValue('[aria-label="Subject"]'), 'News from {{company_name}}, {{month}} {{year}}');
   await w.click('.actions >> text=New template'); await w.dblclick('.example:has-text("Quote")'); await w.waitForSelector('.doc-title:has-text("Quote")'); assert.ok(existsSync(path.join(L, 'Quote.emltpl')));
@@ -290,10 +292,16 @@ await step('save to file: imported and new templates', async () => {
 await step('components: search, add, drag, edit the data, and one selection at a time', async () => {
   const part = (n) => w.locator('.part', { has: w.locator(`xpath=span[last()][text()="${n}"]`) }), all = async () => w.evaluate(() => window.hugerte.activeEditor.getBody().querySelectorAll('[data-mce-selected]:is(table,img)').length);
   await w.click('.folder >> nth=0'); await w.click('.actions >> text=New template'); await w.fill('.gallery .input', 'Parts'); await w.keyboard.press('Enter'); await w.waitForSelector('.doc-title:has-text("Parts")');
-  await w.click('.toolbar >> text=Components'); await sleep(300); assert.equal(await w.locator('.part').count(), 35); await shot('components'); await w.fill('[aria-label="Search components"]', 'timetable'); assert.equal(await w.locator('.part:visible').count(), 1); await w.fill('[aria-label="Search components"]', '');
+  await w.click('.toolbar >> text=Components'); await sleep(300); assert.equal(await w.locator('.part').count(), 37); await shot('components'); await w.fill('[aria-label="Search components"]', 'timetable'); assert.equal(await w.locator('.part:visible').count(), 1); await w.fill('[aria-label="Search components"]', '');
+  await w.click('[aria-label="Component colour"]'); await sleep(100); await shot('palette');
+  await w.click('.pop >> text=Add to my colours'); await w.fill('.pop [aria-label="Colour name"]', 'Client red'); await w.fill('.pop [aria-label="Colour code"]', '#b00020'); await w.keyboard.press('Enter'); await w.click('.pop [aria-label="Change Client red"]'); await w.fill('.pop [aria-label="Colour name"]', 'Client wine'); await w.click('.pop .primary'); await shot('own-colour'); assert.equal(await w.locator('.pop [title="Client wine #b00020"]').count(), 1);
+  await w.click('.pop [aria-label="Change Client wine"]'); await w.click('.pop .colour-acts >> text=Remove'); assert.equal(await w.locator('.pop .own').count(), 0); await w.click('.pop [title^="Burgundy"]'); await sleep(100);
+  await part('Header').click(); await w.fill('dialog [aria-label="Text"]', 'Example Studio'); await w.click('dialog [aria-label="Colour"]'); await w.click('.pop [title^="Violet"]'); await sleep(100); await shot('band'); await w.click('dialog .primary'); await sleep(200);
+  assert.deepEqual(await f.locator('table.etm-band img').evaluateAll((l) => l.map((i) => i.alt)), ['Example Studio', '']); await f.locator('table.etm-band img').first().click(); await sleep(150); await w.click('.inspector >> text=Edit header'); await w.fill('dialog [aria-label="Text"]', 'Example Two'); await w.click('dialog .primary'); await sleep(200); assert.equal(await f.locator('table.etm-band').count(), 1); assert.equal(await f.locator('table.etm-band img').first().getAttribute('alt'), 'Example Two');
+  await w.click('.tabs >> text=Components'); await f.locator('table.etm-band').evaluate((t) => t.remove());
   await part('Quote').click(); await part('Two pictures').click(); await sleep(150); assert.equal(await f.locator('body > table').count(), 2);
   await part('Calendar').click(); await w.selectOption('dialog [aria-label="Month"]', '2'); await w.fill('dialog [aria-label="Year"]', '2028'); await w.fill('dialog [aria-label="Marked days"]', '28-29'); await w.click('dialog .primary'); await sleep(150);
-  assert.equal(await f.locator('table[data-component="calendar"] td[bgcolor="#333333"]').count(), 2); assert.match(await f.locator('table[data-component="calendar"]').innerText(), /2028/);
+  assert.equal(await f.locator('table[data-component="calendar"] td[bgcolor="#8e0044"]').count(), 2); assert.match(await f.locator('table[data-component="calendar"]').innerText(), /2028/);
   await part('Gantt').click(); await w.fill('dialog [aria-label="Task"] >> nth=0', 'Study <b>'); await w.keyboard.press('Enter'); await sleep(200); await f.locator('table[data-component="gantt"] td:has-text("Study <b>")').first().click(); await sleep(150);
   assert.equal(await w.locator('.tabs [aria-selected="true"]').innerText(), 'Format'); await w.click('.inspector >> text=Edit gantt'); assert.equal(await w.inputValue('dialog [aria-label="Task"] >> nth=0'), 'Study <b>'); await w.fill('dialog [aria-label="Task"] >> nth=0', 'Survey'); await w.click('dialog .primary'); await sleep(200); assert.equal(await f.locator('table[data-component="gantt"]').count(), 1); await shot('gantt');
   await f.locator('img').first().click(); await sleep(200); assert.equal(await all(), 1); assert.equal(await f.locator('img[data-mce-selected]').count(), 1);

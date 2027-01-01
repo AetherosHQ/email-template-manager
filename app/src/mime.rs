@@ -1,5 +1,6 @@
 //! Reads and writes `.emltpl` and `.eml` files. Parts the app does not edit are kept as they are.
 use base64::{alphabet::STANDARD, engine::{general_purpose::{GeneralPurpose, GeneralPurposeConfig}, DecodePaddingMode, Engine}};
+use crate::plain::to_plain;
 use serde::{Deserialize, Serialize};
 use std::hash::{BuildHasher, Hash, Hasher};
 
@@ -29,12 +30,12 @@ pub struct Edit { pub subject: String, pub to: String, pub cc: String, pub bcc: 
 /* ── Small text helpers ── */
 
 /// Position of an ASCII needle, ignoring case.
-fn find_ci(text: &str, needle: &str, from: usize) -> Option<usize> {
+pub(crate) fn find_ci(text: &str, needle: &str, from: usize) -> Option<usize> {
     let (t, n) = (text.as_bytes(), needle.as_bytes());
     (from..(t.len() + 1).saturating_sub(n.len())).find(|&i| t[i..i + n.len()].eq_ignore_ascii_case(n))
 }
 /// End of the tag that starts at `at` (just past `>`), minding quoted attributes.
-fn tag_end(t: &[u8], at: usize) -> Option<usize> {
+pub(crate) fn tag_end(t: &[u8], at: usize) -> Option<usize> {
     let mut quote = 0u8;
     for (i, &c) in t.iter().enumerate().skip(at) {
         match c {
@@ -286,10 +287,20 @@ fn encode_words(s: &str) -> String {
     }
     words.iter().map(|w| format!("=?utf-8?B?{}?=", B64.encode(w))).collect::<Vec<_>>().join("\r\n ")
 }
-fn encode_addresses(value: &str) -> String {
+fn split_addresses(value: &str) -> Vec<&str> {
     let mut quoted = false;
-    let list = value.split(|c| { if c == '"' { quoted = !quoted; } !quoted && (c == ',' || c == ';') });
-    list.map(str::trim).filter(|a| !a.is_empty()).map(|a| match a.strip_suffix('>').and_then(|x| x.rsplit_once('<')) {
+    value.split(|c| { if c == '"' { quoted = !quoted; } !quoted && (c == ',' || c == ';') }).map(str::trim).filter(|a| !a.is_empty()).collect()
+}
+/// Each person as (name, address). Without a name, the address stands for it.
+pub fn addresses(value: &str) -> Vec<(String, String)> {
+    split_addresses(value).into_iter().map(|a| match a.strip_suffix('>').and_then(|x| x.rsplit_once('<')) {
+        Some((name, address)) if !name.trim().is_empty() => (name.trim().trim_matches('"').into(), address.trim().into()),
+        Some((_, address)) => (address.trim().into(), address.trim().into()),
+        None => (a.into(), a.into()),
+    }).collect()
+}
+fn encode_addresses(value: &str) -> String {
+    split_addresses(value).into_iter().map(|a| match a.strip_suffix('>').and_then(|x| x.rsplit_once('<')) {
         Some((name, address)) if !plain_ascii(name) => format!("{} <{address}>", encode_words(name.trim().trim_matches('"'))),
         _ => a.into(),
     }).collect::<Vec<_>>().join(",\r\n ")
@@ -310,11 +321,11 @@ fn encode_qp(text: &str) -> String {
     out
 }
 
-fn entity(name: &str) -> Option<char> {
+pub(crate) fn entity(name: &str) -> Option<char> {
     if let Some(n) = name.strip_prefix('#') { return char::from_u32(match n.strip_prefix(['x', 'X']) { Some(h) => u32::from_str_radix(h, 16).ok()?, None => n.parse().ok()? }); }
-    Some(match name { "nbsp" => ' ', "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'', "euro" => '€', "copy" => '©', "hellip" => '…', "ndash" => '–', "mdash" => '—', "rsquo" => '’', "lsquo" => '‘', "ldquo" => '“', "rdquo" => '”', "bull" => '•', _ => return None })
+    Some(match name { "nbsp" => ' ', "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'', "euro" => '€', "copy" => '©', "hellip" => '…', "ndash" => '–', "mdash" => '—', "rsquo" => '’', "lsquo" => '‘', "ldquo" => '“', "rdquo" => '”', "bull" => '•', "rarr" => '→', "middot" => '·', "times" => '×', "trade" => '™', "reg" => '®', "deg" => '°', "agrave" => 'à', "egrave" => 'è', "eacute" => 'é', "igrave" => 'ì', "ograve" => 'ò', "ugrave" => 'ù', _ => return None })
 }
-/// The plain text version sent along with the HTML, also used for search.
+/// The bare text of a message, for search.
 pub fn to_text(html: &str) -> String {
     let b = html.as_bytes();
     let mut out = String::new();
@@ -390,7 +401,7 @@ pub fn build(mail: &Mail) -> Vec<u8> {
     let text = |kind: &str, body: &str| format!("Content-Type: text/{kind}; charset=\"utf-8\"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n{}", encode_qp(body));
     let mut html = text("html", &f.html);
     if !mail.inline.is_empty() { html = multipart("related", &std::iter::once(html).chain(mail.inline.iter().map(|p| part(p, true))).collect::<Vec<_>>()); }
-    let mut content = multipart("alternative", &[text("plain", &to_text(&f.html)), html]);
+    let mut content = multipart("alternative", &[text("plain", &to_plain(&f.html)), html]);
     if !mail.attachments.is_empty() { content = multipart("mixed", &std::iter::once(content).chain(mail.attachments.iter().map(|p| part(p, false))).collect::<Vec<_>>()); }
     let clean = |s: &str| s.split(['\r', '\n']).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
     let mut head = vec![format!("Subject: {}", encode_words(&clean(&f.subject)))];
@@ -417,15 +428,47 @@ fn split_html(html: &str) -> (String, String, String, String) {
     }
     ("<!DOCTYPE html>\r\n<html>\r\n<head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head>\r\n".into(), String::new(), inner, "</body>\r\n</html>".into())
 }
-fn style_attr(attrs: &str) -> String {
+/// The value of an attribute, from the text between the name of a tag and its `>`.
+pub(crate) fn attribute(attrs: &str, name: &str) -> String {
     let mut at = 0;
-    while let Some(i) = find_ci(attrs, "style", at) {
-        at = i + 5;
-        let rest = attrs[at..].trim_start();
-        if i > 0 && !attrs.as_bytes()[i - 1].is_ascii_whitespace() { continue; }
-        if let Some(v) = rest.strip_prefix('=').map(str::trim_start) { if let Some(q) = v.chars().next().filter(|c| *c == '"' || *c == '\'') { return v[1..].split(q).next().unwrap_or("").replace("&quot;", "'"); } }
+    while let Some(i) = find_ci(attrs, name, at) {
+        at = i + name.len();
+        if i > 0 && !attrs.as_bytes()[i - 1].is_ascii_whitespace() && !b"\"'".contains(&attrs.as_bytes()[i - 1]) { continue; }
+        let Some(v) = attrs[at..].trim_start().strip_prefix('=').map(str::trim_start) else { continue };
+        let raw = match v.chars().next() { Some(q @ ('"' | '\'')) => v[1..].split(q).next(), _ => v.split(|c: char| c.is_whitespace()).next() }.unwrap_or("");
+        return raw.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&amp;", "&");
     }
     String::new()
+}
+
+/// Fits components to a narrow window. Outlook's reading pane is often below 620 pixels.
+const FIT: &str = "/* fit */@media only screen and (max-width:620px){table.etm-wide{width:100% !important;}table.etm-band{width:100% !important;table-layout:fixed !important;}td.etm-fill{width:auto !important;}td.etm-fill img{width:100% !important;}}@media only screen and (max-width:480px){td.etm-stack{display:block !important;width:auto !important;}td.etm-gap{display:block !important;width:auto !important;height:16px !important;}}/* end fit */";
+fn with_fit(mut before: String, body: &str) -> String {
+    const OPEN: &str = "<style type=\"text/css\">";
+    if let (Some(a), Some(b)) = (before.find("/* fit */"), before.find("/* end fit */")) { if a < b {
+        let (a, b) = (if before[..a].ends_with(OPEN) { a - OPEN.len() } else { a }, b + 13);
+        let b = if before[..a + OPEN.len()].ends_with(OPEN) && before[b..].starts_with("</style>") { b + 8 } else { b };
+        before.replace_range(a..b, "");
+    } }
+    if !body.contains("etm-") { return before; }
+    let style = format!("{OPEN}{FIT}</style>");
+    match find_ci(&before, "</head", 0) { Some(i) => before.insert_str(i, &style), None => before.push_str(&format!("<head>{style}</head>")) }
+    before
+}
+
+/// Replies from some apps show the names of the images, so they are short and plain: "Our team" becomes `Our_team.png`.
+fn image_name(html: &str, at: usize, ext: &str, taken: &[Part]) -> String {
+    let alt = html[..at].rfind('<').filter(|i| html[*i..at].to_ascii_lowercase().starts_with("<img")).and_then(|i| tag_end(html.as_bytes(), i).map(|e| {
+        let (head, rest) = (&html[i + 4..at], &html[at..e - 1]);
+        let first = attribute(head, "alt");
+        // The address of the image itself is long and holds no spaces: look after it.
+        if first.is_empty() { attribute(&rest[rest.find(['"', '\'']).unwrap_or(0)..], "alt") } else { first }
+    })).unwrap_or_default();
+    let mut name = String::new();
+    let alt = if alt.is_empty() && html[..at].rfind("<td").is_some_and(|i| html[i..at].contains("etm-fill")) { "Band".into() } else { alt };
+    if !alt.contains("{{") { for w in alt.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()) { if name.len() + w.len() > 24 { break; } if !name.is_empty() { name.push('_'); } name.push_str(w); } }
+    if name.is_empty() { name = "Image".into(); }
+    (1..).map(|n| if n == 1 { format!("{name}.{ext}") } else { format!("{name}_{n}.{ext}") }).find(|f| !taken.iter().any(|p| p.filename.eq_ignore_ascii_case(f))).unwrap()
 }
 
 pub fn to_doc(mail: &Mail) -> Doc {
@@ -436,7 +479,7 @@ pub fn to_doc(mail: &Mail) -> Doc {
     shown.push_str(&body[last..]);
     let (mut styles, mut at) = (vec![], 0);
     while let Some((_, e)) = find_tag(&before, "<style", at) { let end = find_ci(&before, "</style", e).unwrap_or(before.len()); styles.push(before[e..end].replace("<!--", "").replace("-->", "")); at = end; }
-    Doc { subject: f.subject.clone(), to: f.to.clone(), cc: f.cc.clone(), bcc: f.bcc.clone(), body: shown, head_styles: styles.join("\n"), body_style: style_attr(&attrs), attachments: mail.attachments.iter().map(|a| FileInfo { filename: a.filename.clone(), size: a.data.len() }).collect() }
+    Doc { subject: f.subject.clone(), to: f.to.clone(), cc: f.cc.clone(), bcc: f.bcc.clone(), body: shown, head_styles: styles.join("\n"), body_style: attribute(&attrs, "style").replace('"', "'"), attachments: mail.attachments.iter().map(|a| FileInfo { filename: a.filename.clone(), size: a.data.len() }).collect() }
 }
 
 /// A `data:image/…;base64,…` address at the start of `s`: (length, type, bytes).
@@ -448,6 +491,9 @@ fn data_image(s: &str) -> Option<(usize, String, Vec<u8>)> {
     Some((head.len() + len, mime.into(), decode_b64(&s.as_bytes()[head.len()..head.len() + len])))
 }
 
+/// The end of the content ids this app gives.
+const OWN: &str = "@email-template-manager";
+
 /// Put an edited body back into the message. Images become attached parts, and unchanged ones keep their name.
 pub fn apply(mail: Mail, edit: &Edit) -> Mail {
     let (before, attrs, _, after) = split_html(&mail.fields.html);
@@ -458,18 +504,21 @@ pub fn apply(mail: Mail, edit: &Edit) -> Mail {
         let Some((len, mime, data)) = data_image(&edit.body[i..]) else { body.push_str("data:"); at = i + 5; continue };
         at = i + len;
         let n = inline.iter().position(|p| p.data == data).unwrap_or_else(|| {
-            inline.push(mail.inline.iter().find(|p| p.data == data).cloned().unwrap_or_else(|| {
+            let ext = match mime.as_str() { "image/jpeg" => "jpg", "image/svg+xml" => "svg", "image/x-icon" => "ico", m => &m[6..] };
+            let known = mail.inline.iter().find(|p| p.data == data);
+            let own = |p: &Part| p.cid.as_ref().is_some_and(|c| c.ends_with(OWN));
+            let filename = match known { Some(p) if !own(p) => p.filename.clone(), _ => image_name(&edit.body, i, ext, &inline) };
+            inline.push(match known { Some(p) => Part { filename, ..p.clone() }, None => {
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 data.hash(&mut h);
-                let id = format!("{:016x}", h.finish());
-                let ext = match mime.as_str() { "image/jpeg" => "jpg", "image/svg+xml" => "svg", "image/x-icon" => "ico", m => &m[6..] };
-                Part { cid: Some(format!("{id}@email-template-manager")), filename: format!("image-{}.{ext}", &id[..6]), mime: mime.clone(), data }
-            }));
+                Part { cid: Some(format!("{:016x}{OWN}", h.finish())), filename, mime: mime.clone(), data }
+            } });
             inline.len() - 1
         });
         body.push_str(&format!("cid:{}", inline[n].cid.as_deref().unwrap_or("")));
     }
     body.push_str(&edit.body[at..]);
+    let before = with_fit(before, &body);
     let fields = Fields { subject: edit.subject.clone(), to: edit.to.clone(), cc: edit.cc.clone(), bcc: edit.bcc.clone(), html: format!("{before}<body{attrs}>{body}{after}") };
     Mail { fields, inline, ..mail }
 }
@@ -511,6 +560,20 @@ mod tests {
         let twice = apply(Mail::default(), &edit(format!("<img src=\"{uri}\"><td style=\"background:url('{uri}')\"></td>")));
         assert_eq!(twice.inline.len(), 1);
         assert!(twice.fields.html.contains("<body><img src=\"cid:"));
+    }
+    #[test]
+    fn short_image_names_and_one_style_for_narrow_windows() {
+        let uri = format!("data:image/png;base64,{PNG}");
+        let body = format!("<table class=\"etm-wide\"><tr><td><img src=\"{uri}\" width=\"9\" alt=\"Our team &amp; dog\"></td></tr></table>");
+        let one = apply(Mail::default(), &edit(body.clone()));
+        assert_eq!(one.inline[0].filename, "Our_team_dog.png");
+        let doc = to_doc(&one);
+        assert_eq!(doc.body, body);
+        // A new description gives a new name and keeps the id.
+        let two = apply(one.clone(), &edit(body.replace("Our team &amp; dog", "")));
+        assert_eq!((two.inline[0].filename.as_str(), &two.inline[0].cid), ("Image.png", &one.inline[0].cid));
+        assert_eq!(two.fields.html.matches("/* fit */").count(), 1);
+        assert!(!apply(two, &edit("<p>plain</p>".into())).fields.html.contains("style"));
     }
     #[test]
     fn other_senders() {
