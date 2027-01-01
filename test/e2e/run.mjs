@@ -134,7 +134,7 @@ await step('table sidebar: size, position, spacing, rows and columns of cells, o
   await w.evaluate(() => { const e = hugerte.activeEditor; e.undoManager.transact(() => { e.dom.setHTML(e.getBody().querySelectorAll('td')[15], '<table width="60"><tbody><tr><td>inner</td></tr></tbody></table>'); }); });
   await f.locator('td', { hasText: /^inner$/ }).last().click(); await sleep(120); assert.equal(await w.locator('.crumbs button').count(), 2); await w.click('.crumbs button >> nth=0'); await sleep(120);
   assert.equal(await side('Table width').inputValue(), '560'); assert.equal(await w.locator('.crumbs button').count(), 1);
-  await tool('Undo'); await f.locator('td').first().click({ position: { x: 14, y: 12 } });
+  await tool('Undo'); await f.locator('td').first().click({ position: { x: 14, y: 12 } }); await sleep(120);
   await w.locator('.inspector button:has-text("Duplicate")').click(); await sleep(120); assert.equal(await f.locator('table').count(), 2); await press('Delete table'); assert.equal(await f.locator('table').count(), 1);
   await f.locator('td').first().click({ position: { x: 14, y: 12 } }); await sleep(120);
 });
