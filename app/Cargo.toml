@@ -1,6 +1,6 @@
 [package]
 name = "email-template-manager"
-version = "0.6.1"
+version = "0.6.2"
 description = "Create, edit and organise Outlook email templates"
 authors = ["Hoang Huynh \"Aetheros\""]
 license = "MIT"

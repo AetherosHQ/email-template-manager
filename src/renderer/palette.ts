@@ -6,7 +6,7 @@ import { S } from './strings';
 /** [name, colour]. */
 const PRESETS: [string, [string, string][]][] = [
   ['Aetheros', [['Violet', '#6d28d9'], ['Purple', '#3d1369'], ['Fuchsia', '#e0068f'], ['Indigo', '#13014e']]],
-  ['Tactical', [['Burgundy', '#8e0044']]],
+  ['Tactical', [['Burgundy', '#8e0044'], ['Navy', '#002850']]],
   ['Neutral', [['Black', '#000000'], ['Graphite', '#333333'], ['Slate', '#475569'], ['Grey', '#777777']]],
   ['Classic', [['Ocean', '#0b4f8a'], ['Forest', '#1f5c3a'], ['Teal', '#0f6b6b'], ['Brick', '#a3341f']]],
 ];
