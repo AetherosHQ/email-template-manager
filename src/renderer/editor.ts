@@ -13,7 +13,8 @@ let loading = false;
 const PAGE = `
   html { background: #fff; } body { margin: 24px 28px !important; min-height: 60vh; color: #000; line-height: normal; overflow-wrap: break-word; }
   body p { margin: 0 0 1em; }
-  .ph { background: #fde3f3; color: #a8036a; outline: 1px solid #e0068f; padding: 0 4px; cursor: pointer; white-space: nowrap; }
+  .ph { background: #fde3f3; color: #a8036a; outline: 1px solid #e0068f; padding: 0 4px; cursor: pointer !important; white-space: nowrap; }
+  img, hr { cursor: default !important; }
   .ph[data-mce-selected] { outline: 2px solid #e0068f !important; }
   table:not([border]) td:not([style*="border"]), table[border="0"] td:not([style*="border"]), td[style*="none"] { outline: 1px dashed rgba(120,90,150,.28); outline-offset: -1px; }
   td[data-mce-selected]::after, th[data-mce-selected]::after { background-color: rgba(224,6,143,.12) !important; border-color: rgba(224,6,143,.5) !important; }

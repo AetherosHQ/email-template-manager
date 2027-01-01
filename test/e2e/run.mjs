@@ -157,6 +157,8 @@ await step('images: SVG conversion, size, description, embedding', async () => {
   await w.waitForSelector('dialog .picture img'); await shot('svg'); await w.fill('dialog input[type=number]', '160'); await w.click('dialog .primary');
   const img = f.locator('img').first(); await img.waitFor(); assert.equal(await img.evaluate((i) => i.decode().then(() => `${i.naturalWidth}x${i.naturalHeight}`)), '1200x600'); assert.equal(await img.getAttribute('height'), '80');
   await img.click(); await sleep(150); assert.equal(await f.locator('.mce-resizehandle').count(), 4); await put('Description', 'Company logo'); await shot('image');
+  // An arrow over the image, selected or not, and the text cursor over text.
+  const cursor = (l) => l.evaluate((e) => getComputedStyle(e).cursor); assert.equal(await cursor(img), 'default'); assert.match(await cursor(f.locator('td').first()), /text|auto/);
   await saved(); assert.match(html(T), /<img[^>]*src="cid:[^"]+"/); assert.match(html(T), /alt="Company logo"/); assert.match(raw(T), /Content-Type: image\/png/); assert.doesNotMatch(raw(T), /image\/svg|<svg/); assert.doesNotMatch(html(T), /blob:|data:/);
 });
 await step('image sidebar: size, position, border, link, replace, download, copy, handles', async () => {
